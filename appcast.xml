@@ -3,6 +3,22 @@
   <channel>
     <title>FasterSwiper</title>
     <item>
+      <title>1.8.0</title>
+      <pubDate>Sun, 29 Nov 2026 23:38:08 +0000</pubDate>
+      <sparkle:version>1.8.0</sparkle:version>
+      <sparkle:shortVersionString>1.8.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <enclosure url="https://github.com/mgbowen/FasterSwiper/releases/download/v1.8.0/FasterSwiper-v1.8.0.dmg" length="4583585" type="application/octet-stream" sparkle:edSignature="Odp/P+nyduIbx4YdT65XwoqBDXo5Rx6quMGPToyEVV4lyMUBLpC/X84OwjdPNKP6RxO+7GYwaMZ8EdHdi54kBw==" />
+      <sparkle:fullReleaseNotesLink>https://github.com/mgbowen/FasterSwiper/releases/tag/v1.8.0</sparkle:fullReleaseNotesLink>
+      <description sparkle:format="markdown">* FasterSwiper now has an app icon and a matching menu bar icon. If you prefer the old menu bar icon, you can switch it back in Settings.
+* The menu bar icon now displays a status indicator when FasterSwiper is stopped or encounters an error (e.g. missing accessibility permissions).
+* Animations now sync to the refresh rate of the display under your pointer by default, which should be more efficient than using a fixed target framerate. You can switch this off in Settings to get the old behavior back.
+* Fixed vertical three-finger gestures on macOS 27 when Natural Scrolling is enabled.
+
+**Full Changelog**: https://github.com/mgbowen/FasterSwiper/compare/v1.7.0...v1.8.0</description>
+    </item>
+    <item>
       <title>1.7.0</title>
       <pubDate>Sun, 22 Nov 2026 22:44:11 +0000</pubDate>
       <sparkle:version>1.7.0</sparkle:version>
