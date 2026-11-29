@@ -1,7 +1,11 @@
-# FasterSwiper
-
-A small utility for macOS that allows one to customize the type and speed of
-swiping animations when moving between spaces.
+<div align="center">
+  <img src="assets/icon.png" alt="FasterSwiper icon" width="128" height="128" />
+  <h1>FasterSwiper</h1>
+  <p>
+    A small utility for macOS that allows one to customize the type and speed of
+    swiping animations when moving between spaces.
+  </p>
+</div>
 
 This project is inspired by and builds upon the excellent work of
 [InstantSpaceSwitcher](https://github.com/jurplel/InstantSpaceSwitcher).
