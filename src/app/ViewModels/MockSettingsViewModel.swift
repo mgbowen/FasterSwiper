@@ -4,14 +4,40 @@ import SwiftUI
 @MainActor
 @Observable
 public final class MockSettingsViewModel: SettingsViewModelProtocol {
-    public init(selectedTab: SettingsViewTab) {
+    public init(
+        selectedTab: SettingsViewTab = .general,
+        permissionStatus: SettingsPermissionStatus = .granted
+    ) {
         self.selectedTab = selectedTab
+        self.permissionStatus = permissionStatus
     }
 
     public var selectedTab: SettingsViewTab = .general
+    public var permissionStatus: SettingsPermissionStatus = .granted
 
-    public var statusColor: Color { .green }
-    public var statusText: String { "Running" }
+    public var statusColor: Color {
+        switch permissionStatus {
+        case .granted: .green
+        case .perAppOnly, .denied: .red
+        }
+    }
+
+    public var statusText: String {
+        switch permissionStatus {
+        case .granted:
+            return "Running"
+        case .perAppOnly:
+            return "Full System & App Protection Override required"
+        case .denied:
+            if #available(macOS 27.3, *) {
+                return "System & App Protection Override denied"
+            }
+            if #available(macOS 27, *) {
+                return "Device Control and Data Access permissions denied"
+            }
+            return "Accessibility permissions denied"
+        }
+    }
 
     // Horizontal animation settings
     public var horizontalEnabled: Bool = true
@@ -56,6 +82,7 @@ public final class MockSettingsViewModel: SettingsViewModelProtocol {
 
     public func refreshLaunchAtLogin() {}
     public func toggleDaemon() {}
+    public func openPermissionsSettings() {}
     public func checkForUpdates() {}
     public func quitApplication() {}
 }

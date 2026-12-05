@@ -57,13 +57,43 @@ public struct SettingsView<VM: SettingsViewModelProtocol>: View {
     }
 }
 
+private enum PermissionsDeniedText {
+    static let perAppHeadline = "Full System & App Protection Override required"
+    static let sapoDeniedHeadline = "System & App Protection Override required"
+    static let deviceControlDeniedHeadline = "Device Control and Data Access required"
+    static let accessibilityDeniedHeadline = "Accessibility permission required"
+
+    static let perAppSummary = """
+        FasterSwiper was granted per-app permissions, which do not grant sufficient \
+        access. You must grant "Control Your Entire Mac and All Apps" permissions to \
+        FasterSwiper.
+        """
+
+    static let sapoInstructions = """
+        Open System Settings → Privacy & Security → System & App Protection Override, \
+        select FasterSwiper, and enable “Control Your Entire Mac and All Apps”.
+        """
+
+    static let deviceControlInstructions = """
+        Open System Settings → Privacy & Security → Device Control and Data Access and \
+        enable FasterSwiper.
+        """
+
+    static let accessibilityInstructions = """
+        Open System Settings → Privacy & Security → Accessibility and enable FasterSwiper.
+        """
+
+    static let systemWideAccessReason = """
+        FasterSwiper needs system-wide access to intercept trackpad swipe gestures.
+        """
+}
 
 struct GeneralSettingsView<VM: SettingsViewModelProtocol>: View {
     @Bindable var viewModel: VM
 
     var body: some View {
         Form {
-            Section() {
+            Section {
                 LabeledContent("Status") {
                     HStack(spacing: 6) {
                         Image(systemName: "circle.fill")
@@ -71,6 +101,7 @@ struct GeneralSettingsView<VM: SettingsViewModelProtocol>: View {
                             .font(.system(size: 8))
                         Text(viewModel.statusText)
                             .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
                     }
                 }
                 HStack {
@@ -78,9 +109,63 @@ struct GeneralSettingsView<VM: SettingsViewModelProtocol>: View {
                     Button("Toggle") {
                         viewModel.toggleDaemon()
                     }
+                    .disabled(viewModel.permissionStatus != .granted)
                     Button("Quit FasterSwiper", role: .destructive) {
                         viewModel.quitApplication()
                     }
+                }
+            }
+
+            if viewModel.permissionStatus != .granted {
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .foregroundStyle(.red)
+                                .font(.title3)
+                            VStack(alignment: .leading, spacing: 6) {
+                                switch viewModel.permissionStatus {
+                                case .granted:
+                                    EmptyView()
+
+                                case .perAppOnly:
+                                    Text(PermissionsDeniedText.perAppHeadline)
+                                        .font(.headline)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(PermissionsDeniedText.perAppSummary)
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(PermissionsDeniedText.sapoInstructions)
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(PermissionsDeniedText.systemWideAccessReason)
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+
+                                case .denied:
+                                    Text(deniedHeadline)
+                                        .font(.headline)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(deniedInstructions)
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(PermissionsDeniedText.systemWideAccessReason)
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+
+                        permissionActionButtons
+                    }
+                    .padding(.vertical, 2)
+                } header: {
+                    Text("Permissions")
                 }
             }
 
@@ -136,6 +221,36 @@ struct GeneralSettingsView<VM: SettingsViewModelProtocol>: View {
         }
         .formStyle(.grouped)
         .toggleStyle(.switch)
+    }
+
+    private var permissionActionButtons: some View {
+        HStack {
+            Spacer()
+            Button("Open System Settings") {
+                viewModel.openPermissionsSettings()
+            }
+            .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var deniedHeadline: String {
+        if #available(macOS 27.3, *) {
+            return PermissionsDeniedText.sapoDeniedHeadline
+        }
+        if #available(macOS 27, *) {
+            return PermissionsDeniedText.deviceControlDeniedHeadline
+        }
+        return PermissionsDeniedText.accessibilityDeniedHeadline
+    }
+
+    private var deniedInstructions: String {
+        if #available(macOS 27.3, *) {
+            return PermissionsDeniedText.sapoInstructions
+        }
+        if #available(macOS 27, *) {
+            return PermissionsDeniedText.deviceControlInstructions
+        }
+        return PermissionsDeniedText.accessibilityInstructions
     }
 }
 
@@ -442,9 +557,30 @@ struct AboutSettingsView<VM: SettingsViewModelProtocol>: View {
     }
 }
 
-#Preview("General") {
+#Preview("General (Granted)") {
     SettingsView(
-        viewModel: MockSettingsViewModel(selectedTab: .general)
+        viewModel: MockSettingsViewModel(
+            selectedTab: .general,
+            permissionStatus: .granted
+        )
+    )
+}
+
+#Preview("General (Per-App Only)") {
+    SettingsView(
+        viewModel: MockSettingsViewModel(
+            selectedTab: .general,
+            permissionStatus: .perAppOnly
+        )
+    )
+}
+
+#Preview("General (Denied)") {
+    SettingsView(
+        viewModel: MockSettingsViewModel(
+            selectedTab: .general,
+            permissionStatus: .denied
+        )
     )
 }
 

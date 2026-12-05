@@ -46,6 +46,12 @@ public enum MenuBarStatusIndicatorOverride: String, CaseIterable, Identifiable, 
     }
 }
 
+public enum SettingsPermissionStatus: Equatable, Hashable, Sendable {
+    case granted
+    case perAppOnly
+    case denied
+}
+
 public enum SettingsViewTab: String, CaseIterable, Identifiable, Hashable {
     case general
     case animation
@@ -81,6 +87,7 @@ public protocol SettingsViewModelProtocol: AnyObject, Observable {
 
     var statusColor: Color { get }
     var statusText: String { get }
+    var permissionStatus: SettingsPermissionStatus { get }
 
     // Horizontal animation settings
     var horizontalEnabled: Bool { get set }
@@ -118,6 +125,7 @@ public protocol SettingsViewModelProtocol: AnyObject, Observable {
 
     func refreshLaunchAtLogin()
     func toggleDaemon()
+    func openPermissionsSettings()
     func checkForUpdates()
     func quitApplication()
 }

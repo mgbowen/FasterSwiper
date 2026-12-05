@@ -1,3 +1,4 @@
+import AppKit
 import FasterSwiper_Core
 import FasterSwiper_Daemon
 import FasterSwiper_Views
@@ -44,6 +45,13 @@ final class SettingsViewModel: SettingsViewModelProtocol {
 
     public var statusColor: Color { daemonManager.status.color }
     public var statusText: String { daemonManager.status.text }
+    public var permissionStatus: SettingsPermissionStatus {
+        switch daemonManager.permissionStatus {
+        case .granted: .granted
+        case .perAppOnly: .perAppOnly
+        case .denied: .denied
+        }
+    }
 
     // MARK: - Horizontal animation settings
 
@@ -273,6 +281,14 @@ final class SettingsViewModel: SettingsViewModelProtocol {
     }
 
     public func toggleDaemon() { daemonManager.toggle() }
+
+    public func openPermissionsSettings() {
+        if let url = URL(
+            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        ) {
+            NSWorkspace.shared.open(url)
+        }
+    }
 
     public func checkForUpdates() { updaterManager.checkForUpdates() }
 

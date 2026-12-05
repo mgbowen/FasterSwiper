@@ -128,7 +128,11 @@ struct FasterSwiperApp: App {
             Divider()
 
             Button(action: {
-                daemonManager.toggle()
+                if daemonManager.status.isPermissionError {
+                    openGeneralSettings()
+                } else {
+                    daemonManager.toggle()
+                }
             }) {
                 Label {
                     Text(daemonManager.status.text)
@@ -139,7 +143,7 @@ struct FasterSwiperApp: App {
                 }
 
                 if daemonManager.status.isPermissionError {
-                    Text("Click to retry")
+                    Text("Click to open Settings")
                 }
             }
             .labelStyle(.titleAndIcon)
@@ -193,8 +197,13 @@ struct FasterSwiperApp: App {
 
     private func openSettings() {
         if settingsViewModel.selectedTab == .about {
-            settingsViewModel.selectedTab = .general
+            settingsViewModel.selectedTab = .settings
         }
+        bringSettingsWindowToFront(openSettings: openSettingsAction)
+    }
+
+    private func openGeneralSettings() {
+        settingsViewModel.selectedTab = .general
         bringSettingsWindowToFront(openSettings: openSettingsAction)
     }
 
