@@ -138,7 +138,7 @@ struct FasterSwiperApp: App {
                         .foregroundStyle(daemonManager.status.color)
                 }
 
-                if daemonManager.status == .accessibilityPermissionDenied {
+                if daemonManager.status.isPermissionError {
                     Text("Click to retry")
                 }
             }

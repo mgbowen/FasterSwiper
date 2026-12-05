@@ -4,23 +4,31 @@ import Foundation
 import Observation
 import SwiftUI
 
-public enum DaemonStatus: Sendable {
+public enum DaemonStatus: Equatable, Sendable {
     case running
     case stopped
-    case accessibilityPermissionDenied
+    case sapoPermissionDenied
+    case sapoPermissionPerAppOnly
     case genericError
 
     public var text: String {
         switch self {
-        case .running: "Running"
-        case .stopped: "Stopped"
-        case .accessibilityPermissionDenied:
-            if #available(macOS 27, *) {
-                "Device Control and Data Access permissions denied"
-            } else {
-                "Accessibility permissions denied"
+        case .running:
+            return "Running"
+        case .stopped:
+            return "Stopped"
+        case .sapoPermissionPerAppOnly:
+            return "Full System & App Protection Override required"
+        case .sapoPermissionDenied:
+            if #available(macOS 27.3, *) {
+                return "System & App Protection Override denied"
             }
-        case .genericError: "Failed to start"
+            if #available(macOS 27, *) {
+                return "Device Control and Data Access permissions denied"
+            }
+            return "Accessibility permissions denied"
+        case .genericError:
+            return "Failed to start"
         }
     }
 
@@ -28,8 +36,26 @@ public enum DaemonStatus: Sendable {
         switch self {
         case .running: .green
         case .stopped: .gray
-        case .accessibilityPermissionDenied: .red
+        case .sapoPermissionDenied, .sapoPermissionPerAppOnly: .red
         case .genericError: .red
+        }
+    }
+
+    public var isPermissionError: Bool {
+        switch self {
+        case .sapoPermissionDenied, .sapoPermissionPerAppOnly:
+            true
+        case .running, .stopped, .genericError:
+            false
+        }
+    }
+
+    public var isError: Bool {
+        switch self {
+        case .sapoPermissionDenied, .sapoPermissionPerAppOnly, .genericError:
+            true
+        case .running, .stopped:
+            false
         }
     }
 }
@@ -38,13 +64,13 @@ public enum DaemonStatus: Sendable {
 @Observable
 public final class DaemonManager {
     public private(set) var status: DaemonStatus = .stopped
-    public private(set) var permissionStatus: AccessibilityPermissionStatus
+    public private(set) var permissionStatus: SapoPermissionStatus
 
     @ObservationIgnored @Environment(\.settingsStore) private var defaultSettingsStore
     @ObservationIgnored private let settingsStoreOverride: SettingsStore?
 
     private let daemon: DaemonProtocol
-    private let requestPermissions: @MainActor () -> AccessibilityPermissionStatus
+    private let requestPermissions: @MainActor () -> SapoPermissionStatus
     private var restartTask: Task<Void, Never>?
     @ObservationIgnored private let permissionsMonitor: PermissionsMonitor
 
@@ -58,8 +84,8 @@ public final class DaemonManager {
         daemon: DaemonProtocol,
         permissionsMonitor: PermissionsMonitor? = nil,
         settingsStore: SettingsStore? = nil,
-        requestPermissions: @escaping @MainActor () -> AccessibilityPermissionStatus =
-            DaemonManager.requestAccessibilityPermissions
+        requestPermissions: @escaping @MainActor () -> SapoPermissionStatus =
+            DaemonManager.requestSapoPermissions
     ) {
         let monitor = permissionsMonitor ?? PermissionsMonitor()
         self.daemon = daemon
@@ -92,12 +118,12 @@ public final class DaemonManager {
             stop()
         case .stopped, .genericError:
             start()
-        case .accessibilityPermissionDenied:
+        case .sapoPermissionDenied, .sapoPermissionPerAppOnly:
             let requested = requestPermissions()
             if requested == .granted {
                 start()
             } else {
-                syncDeniedPermissionStatus(requested)
+                applyPermissionErrorStatus(requested)
             }
         }
     }
@@ -124,49 +150,66 @@ public final class DaemonManager {
             status = .running
             permissionStatus = .granted
             permissionsMonitor.updateCurrentStatus(.granted)
-        } catch DaemonError.accessibilityPermissionDenied {
-            status = .accessibilityPermissionDenied
-            syncDeniedPermissionStatus()
+        } catch DaemonError.sapoPermissionPerAppOnly {
+            applyPermissionErrorStatus(.perAppOnly)
+        } catch DaemonError.sapoPermissionDenied {
+            applyPermissionErrorStatus(.denied)
         } catch {
             status = .genericError
             permissionStatus = permissionsMonitor.refreshCurrentStatus()
         }
     }
 
-    private func syncDeniedPermissionStatus(
-        _ checked: AccessibilityPermissionStatus? = nil
+    private func applyPermissionErrorStatus(
+        _ permission: SapoPermissionStatus
     ) {
-        let resolved = checked ?? permissionsMonitor.refreshCurrentStatus()
-        let effectiveStatus: AccessibilityPermissionStatus =
-            resolved == .granted ? .denied : resolved
+        if status == .running || status == .genericError {
+            daemon.stop()
+        }
+        let effectiveStatus: SapoPermissionStatus =
+            permission == .perAppOnly ? .perAppOnly : .denied
+        status =
+            effectiveStatus == .perAppOnly
+            ? .sapoPermissionPerAppOnly
+            : .sapoPermissionDenied
         permissionStatus = effectiveStatus
         permissionsMonitor.updateCurrentStatus(effectiveStatus)
     }
 
-    public static func requestAccessibilityPermissions() -> AccessibilityPermissionStatus {
-        let options =
-            [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true]
-            as CFDictionary
-        return AXIsProcessTrustedWithOptions(options) ? .granted : .denied
+    @discardableResult
+    public static func requestSapoPermissions() -> SapoPermissionStatus {
+        SapoPermissions.requestFullOverride()
     }
 
     private func handlePermissionStatusChange(
-        _ newStatus: AccessibilityPermissionStatus
+        _ newStatus: SapoPermissionStatus
     ) {
         permissionStatus = newStatus
 
-        if newStatus == .granted {
-            if status == .accessibilityPermissionDenied {
+        switch newStatus {
+        case .granted:
+            if status.isPermissionError {
                 start()
             }
-        } else {
-            restartTask?.cancel()
-            restartTask = nil
+        case .perAppOnly, .denied:
+            let targetStatus: DaemonStatus =
+                newStatus == .perAppOnly
+                ? .sapoPermissionPerAppOnly
+                : .sapoPermissionDenied
 
-            guard status == .running || status == .genericError else { return }
-
-            daemon.stop()
-            status = .accessibilityPermissionDenied
+            switch status {
+            case .running, .genericError:
+                restartTask?.cancel()
+                restartTask = nil
+                daemon.stop()
+                status = targetStatus
+            case .sapoPermissionDenied, .sapoPermissionPerAppOnly:
+                restartTask?.cancel()
+                restartTask = nil
+                status = targetStatus
+            case .stopped:
+                break
+            }
         }
     }
 }

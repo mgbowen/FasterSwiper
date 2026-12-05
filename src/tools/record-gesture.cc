@@ -2,7 +2,7 @@
 #include "src/event-tap-manager.h"
 #include "src/macos-private.h"
 #include "src/periodic-timer.h"
-#include "src/tools/util/accessibility-check.h"
+#include "src/tools/util/sapo-check.h"
 
 #include <csignal>
 #include <fstream>
@@ -60,7 +60,7 @@ json CaptureEvent(CGEventRef event, int64_t delta_ns) {
 }
 
 absl::Status RecordGestures(const std::string& output_path) {
-  if (absl::Status status = CheckForAccessibilityPermissions(); !status.ok()) {
+  if (absl::Status status = CheckForSapoPermissions(); !status.ok()) {
     return status;
   }
 

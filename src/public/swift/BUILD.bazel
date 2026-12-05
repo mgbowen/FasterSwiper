@@ -8,6 +8,7 @@ swift_library(
         "BezierCurve.swift",
         "Daemon.swift",
         "DaemonOptions.swift",
+        "SapoPermissions.swift",
     ],
     module_name = "FasterSwiper_Daemon",
     deps = [

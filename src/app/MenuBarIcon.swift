@@ -55,10 +55,7 @@ public enum MenuBarIcon {
             return .stopped
         }
 
-        if showStatusGlyph
-            && (daemonStatus == .accessibilityPermissionDenied
-                || daemonStatus == .genericError)
-        {
+        if showStatusGlyph && daemonStatus.isError {
             return .error
         }
 

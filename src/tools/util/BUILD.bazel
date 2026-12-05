@@ -3,10 +3,12 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 package(default_visibility = ["//visibility:public"])
 
 cc_library(
-    name = "accessibility-check",
-    srcs = ["accessibility-check.cc"],
-    hdrs = ["accessibility-check.h"],
+    name = "sapo-check",
+    srcs = ["sapo-check.cc"],
+    hdrs = ["sapo-check.h"],
     deps = [
+        "//src:ApplicationServices",
+        "//src:CoreFoundation",
         "//src:cf-util",
         "@abseil-cpp//absl/status",
     ],

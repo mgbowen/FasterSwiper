@@ -4,6 +4,6 @@
 
 namespace fasterswiper {
 
-absl::Status CheckForAccessibilityPermissions();
+absl::Status CheckForSapoPermissions();
 
 }

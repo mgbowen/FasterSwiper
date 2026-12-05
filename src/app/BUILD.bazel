@@ -50,6 +50,7 @@ swift_library(
     testonly = True,
     srcs = [
         "DaemonManagerTests.swift",
+        "FakeDarwinNotificationRegistrar.swift",
         "PermissionsMonitorTests.swift",
     ],
     deps = [

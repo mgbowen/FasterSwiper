@@ -6,9 +6,10 @@ import Foundation
 import Observation
 import SwiftProtobuf
 
-public enum DaemonError: Error {
+public enum DaemonError: Error, Equatable, Sendable {
     case genericError
-    case accessibilityPermissionDenied
+    case sapoPermissionDenied
+    case sapoPermissionPerAppOnly
 }
 
 public protocol DaemonProtocol: AnyObject, Observable {
@@ -49,11 +50,11 @@ public class Daemon: DaemonProtocol {
     }
 
     public func start(options: DaemonOptions) throws {
-        if !checkAccessibilityPermissions() {
-            throw DaemonError.accessibilityPermissionDenied
-        }
-
         stop()
+
+        try ensureSapoPermissions(
+            SapoPermissions.currentStatus(prompt: true)
+        )
 
         guard
             let pendingState = FS_Create(
@@ -62,6 +63,9 @@ public class Daemon: DaemonProtocol {
                 ).release()
             )
         else {
+            try ensureSapoPermissions(
+                SapoPermissions.currentStatus(prompt: false)
+            )
             throw DaemonError.genericError
         }
 
@@ -84,10 +88,16 @@ public class Daemon: DaemonProtocol {
         stop()
     }
 
-    private func checkAccessibilityPermissions() -> Bool {
-        let options =
-            [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true]
-            as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
+    private func ensureSapoPermissions(
+        _ status: SapoPermissionStatus
+    ) throws {
+        switch status {
+        case .granted:
+            return
+        case .perAppOnly:
+            throw DaemonError.sapoPermissionPerAppOnly
+        case .denied:
+            throw DaemonError.sapoPermissionDenied
+        }
     }
 }

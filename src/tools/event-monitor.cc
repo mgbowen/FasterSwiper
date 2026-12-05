@@ -1,7 +1,7 @@
 #include "src/cf-util.h"
 #include "src/event-tap-manager.h"
 #include "src/macos-private.h"
-#include "src/tools/util/accessibility-check.h"
+#include "src/tools/util/sapo-check.h"
 
 #include <iostream>
 #include <optional>
@@ -87,7 +87,7 @@ std::optional<std::pair<std::string, std::string>> TryParseField(
 }
 
 absl::Status Run() {
-  if (absl::Status status = CheckForAccessibilityPermissions(); !status.ok()) {
+  if (absl::Status status = CheckForSapoPermissions(); !status.ok()) {
     return status;
   }
 

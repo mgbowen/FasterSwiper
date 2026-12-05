@@ -5,6 +5,7 @@
 #include "src/macos-private.h"
 #include "src/space-state.h"
 #include "src/swipe-animator.h"
+#include "src/tools/util/sapo-check.h"
 
 #include <iostream>
 #include <optional>
@@ -18,21 +19,6 @@
 
 namespace fasterswiper {
 namespace {
-
-absl::Status CheckForAccessibilityPermissions() {
-  const void* keys[] = {kAXTrustedCheckOptionPrompt};
-  const void* values[] = {kCFBooleanTrue};
-  const auto opts = WrapCFUnique(
-      CFDictionaryCreate(NULL, keys, values, 1, &kCFTypeDictionaryKeyCallBacks,
-                         &kCFTypeDictionaryValueCallBacks));
-  const bool ok = AXIsProcessTrustedWithOptions(opts.get());
-  if (!ok) {
-    return absl::PermissionDeniedError(
-        "macOS accessibility permissions not granted.");
-  }
-
-  return absl::OkStatus();
-}
 
 std::optional<int> KeyCodeToDigit(CGKeyCode key_code) {
   switch (key_code) {
@@ -60,7 +46,7 @@ std::optional<int> KeyCodeToDigit(CGKeyCode key_code) {
 }
 
 absl::Status Run() {
-  if (absl::Status status = CheckForAccessibilityPermissions(); !status.ok()) {
+  if (absl::Status status = CheckForSapoPermissions(); !status.ok()) {
     return status;
   }
 

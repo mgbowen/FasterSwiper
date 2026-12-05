@@ -2,7 +2,7 @@
 #include "src/macos-private.h"
 #include "src/tools/stream-events.grpc.pb.h"
 #include "src/tools/stream-events.pb.h"
-#include "src/tools/util/accessibility-check.h"
+#include "src/tools/util/sapo-check.h"
 
 #include <csignal>
 #include <iostream>
@@ -77,7 +77,7 @@ void SignalHandler(int signal) {
 }
 
 absl::Status Run() {
-  if (absl::Status status = CheckForAccessibilityPermissions(); !status.ok()) {
+  if (absl::Status status = CheckForSapoPermissions(); !status.ok()) {
     return status;
   }
 

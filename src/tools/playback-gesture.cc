@@ -1,7 +1,7 @@
 #include "src/cf-util.h"
 #include "src/macos-private.h"
 #include "src/periodic-timer.h"
-#include "src/tools/util/accessibility-check.h"
+#include "src/tools/util/sapo-check.h"
 
 #include <chrono>
 #include <fstream>
@@ -45,7 +45,7 @@ void PostEvent(const json& j) {
 }
 
 absl::Status Run(const std::string& input_path) {
-  if (absl::Status status = CheckForAccessibilityPermissions(); !status.ok()) {
+  if (absl::Status status = CheckForSapoPermissions(); !status.ok()) {
     return status;
   }
 
