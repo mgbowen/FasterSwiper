@@ -3,6 +3,19 @@
   <channel>
     <title>FasterSwiper</title>
     <item>
+      <title>1.8.1</title>
+      <pubDate>Sat, 05 Dec 2026 21:52:10 +0000</pubDate>
+      <sparkle:version>1.8.1</sparkle:version>
+      <sparkle:shortVersionString>1.8.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <enclosure url="https://github.com/mgbowen/FasterSwiper/releases/download/v1.8.1/FasterSwiper-v1.8.1.dmg" length="4614259" type="application/octet-stream" sparkle:edSignature="2VRwlvKEBp5ULvjWg3mOrNZ2sPqLq34bweX5mnSmFEPZc/NSNkeRZLaFbC6LP0Flio1RiOMDfYEVpBN87oe/CA==" />
+      <sparkle:fullReleaseNotesLink>https://github.com/mgbowen/FasterSwiper/releases/tag/v1.8.1</sparkle:fullReleaseNotesLink>
+      <description sparkle:format="markdown">Added support for macOS 27.3's new System &amp; App Protection Override permissions.
+
+**Full Changelog**: https://github.com/mgbowen/FasterSwiper/compare/v1.8.0...v1.8.1</description>
+    </item>
+    <item>
       <title>1.8.0</title>
       <pubDate>Sun, 29 Nov 2026 23:38:08 +0000</pubDate>
       <sparkle:version>1.8.0</sparkle:version>
