@@ -9,6 +9,7 @@ swift_library(
     srcs = [
         "ViewModels/MockSettingsViewModel.swift",
         "ViewModels/SettingsViewModelProtocol.swift",
+        "Views/NonCollapsibleSidebarLock.swift",
         "Views/SettingsView.swift",
     ],
     module_name = "FasterSwiper_Views",

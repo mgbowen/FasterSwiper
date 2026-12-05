@@ -1,6 +1,8 @@
 import SwiftUI
 
 public struct SettingsView<VM: SettingsViewModelProtocol>: View {
+    private static var sidebarWidth: CGFloat { 150 }
+
     @Bindable public var viewModel: VM
     @Environment(\.appearsActive) var appearsActive
 
@@ -9,7 +11,7 @@ public struct SettingsView<VM: SettingsViewModelProtocol>: View {
     }
 
     public var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             List(
                 SettingsViewTab.allCases,
                 selection: Binding(
@@ -22,7 +24,8 @@ public struct SettingsView<VM: SettingsViewModelProtocol>: View {
             }
             .listStyle(.sidebar)
             .scrollDisabled(true)
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 220)
+            .navigationSplitViewColumnWidth(Self.sidebarWidth)
+            .background(NonCollapsibleSidebarLock(width: Self.sidebarWidth))
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
