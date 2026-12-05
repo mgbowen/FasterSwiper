@@ -1,66 +1,131 @@
 import ApplicationServices
 import Foundation
 
+public enum AccessibilityPermissionStatus: Equatable, Sendable {
+    case granted
+    case perAppOnly
+    case denied
+}
+
 @MainActor
 public final class PermissionsMonitor {
-    public typealias PermissionsRevokedCallback = @MainActor () -> Void
+    public typealias StatusCheck = @MainActor () -> AccessibilityPermissionStatus
+    public typealias StatusChangeCallback = @MainActor (AccessibilityPermissionStatus) -> Void
 
-    private let pollInterval: TimeInterval
-    private let onPermissionsRevoked: PermissionsRevokedCallback
-    private var timer: Timer?
-    private var hadPermissions: Bool
+    nonisolated public static let accessibilityNotificationName = Notification.Name(
+        "com.apple.accessibility.api"
+    )
+    nonisolated public static let defaultSettleDelay: Duration = .milliseconds(150)
+
+    private let notificationCenter: NotificationCenter
+    private let settleDelay: Duration
+    private let checkPermissions: StatusCheck
+    public var onStatusChange: StatusChangeCallback?
+
+    nonisolated(unsafe) private var observer: (any NSObjectProtocol)?
+    nonisolated(unsafe) private var debounceTask: Task<Void, Never>?
+    private var needsRefreshOnStart = false
+
+    public private(set) var currentStatus: AccessibilityPermissionStatus
 
     public init(
-        pollInterval: TimeInterval = 1,
-        onPermissionsRevoked: @escaping PermissionsRevokedCallback
+        notificationCenter: NotificationCenter = DistributedNotificationCenter.default(),
+        settleDelay: Duration = PermissionsMonitor.defaultSettleDelay,
+        checkPermissions: @escaping StatusCheck = PermissionsMonitor.checkAccessibilityPermissions,
+        onStatusChange: StatusChangeCallback? = nil
     ) {
-        self.pollInterval = pollInterval
-        self.onPermissionsRevoked = onPermissionsRevoked
-        self.hadPermissions = Self.hasAccessibilityPermissions()
+        self.notificationCenter = notificationCenter
+        self.settleDelay = settleDelay
+        self.checkPermissions = checkPermissions
+        self.onStatusChange = onStatusChange
+        self.currentStatus = checkPermissions()
     }
 
     public var isMonitoring: Bool {
-        timer != nil
+        observer != nil
     }
 
     public func start() {
-        guard timer == nil else { return }
+        guard observer == nil else { return }
 
-        hadPermissions = Self.hasAccessibilityPermissions()
-
-        let timer = Timer(timeInterval: pollInterval, repeats: true) {
-            [weak self] _ in
-            Task { @MainActor in
-                self?.poll()
+        if needsRefreshOnStart {
+            currentStatus = checkPermissions()
+            needsRefreshOnStart = false
+        }
+        observer = notificationCenter.addObserver(
+            forName: Self.accessibilityNotificationName,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    self?.scheduleEvaluation()
+                }
+            } else {
+                Task { @MainActor [weak self] in
+                    self?.scheduleEvaluation()
+                }
             }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
     }
 
     public func stop() {
-        timer?.invalidate()
-        timer = nil
+        debounceTask?.cancel()
+        debounceTask = nil
+        needsRefreshOnStart = true
+
+        if let observer {
+            notificationCenter.removeObserver(observer)
+            self.observer = nil
+        }
     }
 
     deinit {
-        timer?.invalidate()
+        debounceTask?.cancel()
+        if let observer {
+            notificationCenter.removeObserver(observer)
+        }
     }
 
-    public static func hasAccessibilityPermissions() -> Bool {
+    @discardableResult
+    public func refreshCurrentStatus() -> AccessibilityPermissionStatus {
+        let status = checkPermissions()
+        currentStatus = status
+        return status
+    }
+
+    public func updateCurrentStatus(_ status: AccessibilityPermissionStatus) {
+        currentStatus = status
+    }
+
+    public static func checkAccessibilityPermissions() -> AccessibilityPermissionStatus {
         let options =
             [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): false]
             as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
+        return AXIsProcessTrustedWithOptions(options) ? .granted : .denied
     }
 
-    private func poll() {
-        let hasPermissions = Self.hasAccessibilityPermissions()
+    private func scheduleEvaluation() {
+        guard isMonitoring else { return }
 
-        if hadPermissions && !hasPermissions {
-            onPermissionsRevoked()
+        debounceTask?.cancel()
+        let delay = settleDelay
+        debounceTask = Task { @MainActor [weak self] in
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            } else {
+                await Task.yield()
+            }
+            guard !Task.isCancelled, let self, self.isMonitoring else { return }
+            self.debounceTask = nil
+            self.evaluateStatus()
         }
+    }
 
-        hadPermissions = hasPermissions
+    private func evaluateStatus() {
+        let newStatus = checkPermissions()
+        guard newStatus != currentStatus else { return }
+        currentStatus = newStatus
+        onStatusChange?(newStatus)
     }
 }

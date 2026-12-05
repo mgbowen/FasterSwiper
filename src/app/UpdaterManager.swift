@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import FasterSwiper_Core
 import Foundation
 import Observation
 import Sparkle

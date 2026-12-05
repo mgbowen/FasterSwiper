@@ -1,5 +1,5 @@
 load("@mgbowen_bazel_create_dmg//lib:defs.bzl", "macos_dmg")
-load("@rules_apple//apple:macos.bzl", "macos_application")
+load("@rules_apple//apple:macos.bzl", "macos_application", "macos_unit_test")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -15,21 +15,55 @@ swift_library(
 )
 
 swift_library(
-    name = "FasterSwiper_lib",
+    name = "FasterSwiper_Core",
     srcs = [
         "DaemonManager.swift",
-        "FasterSwiperApp.swift",
-        "MenuBarIcon.swift",
         "PermissionsMonitor.swift",
         "SettingsStore.swift",
+    ],
+    module_name = "FasterSwiper_Core",
+    deps = [
+        ":FasterSwiper_Views",
+        "//src/public/swift",
+    ],
+)
+
+swift_library(
+    name = "FasterSwiper_lib",
+    srcs = [
+        "FasterSwiperApp.swift",
+        "MenuBarIcon.swift",
         "UpdaterManager.swift",
         "ViewModels/SettingsViewModel.swift",
     ],
     module_name = "FasterSwiper_App",
     deps = [
+        ":FasterSwiper_Core",
         ":FasterSwiper_Views",
         "//src/public/swift",
         "@sparkle//:Sparkle",
+    ],
+)
+
+swift_library(
+    name = "FasterSwiper_Core_tests_lib",
+    testonly = True,
+    srcs = [
+        "DaemonManagerTests.swift",
+        "PermissionsMonitorTests.swift",
+    ],
+    deps = [
+        ":FasterSwiper_Core",
+        "//src/public/swift",
+    ],
+)
+
+macos_unit_test(
+    name = "FasterSwiper_Core_tests",
+    size = "small",
+    minimum_os_version = "26.0",
+    deps = [
+        ":FasterSwiper_Core_tests_lib",
     ],
 )
 

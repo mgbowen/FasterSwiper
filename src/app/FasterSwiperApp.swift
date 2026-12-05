@@ -1,4 +1,5 @@
 import AppKit
+import FasterSwiper_Core
 import FasterSwiper_Daemon
 import FasterSwiper_Views
 import SwiftUI

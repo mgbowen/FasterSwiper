@@ -1,4 +1,5 @@
 import AppKit
+import FasterSwiper_Core
 import FasterSwiper_Views
 
 public enum MenuBarIconState: Sendable, Equatable {

@@ -103,7 +103,7 @@ private struct SettingsStoreKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    var settingsStore: SettingsStore {
+    public var settingsStore: SettingsStore {
         get { self[SettingsStoreKey.self] }
         set { self[SettingsStoreKey.self] = newValue }
     }

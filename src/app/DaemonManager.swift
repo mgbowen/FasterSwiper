@@ -10,7 +10,7 @@ public enum DaemonStatus: Sendable {
     case accessibilityPermissionDenied
     case genericError
 
-    var text: String {
+    public var text: String {
         switch self {
         case .running: "Running"
         case .stopped: "Stopped"
@@ -24,7 +24,7 @@ public enum DaemonStatus: Sendable {
         }
     }
 
-    var color: Color {
+    public var color: Color {
         switch self {
         case .running: .green
         case .stopped: .gray
@@ -38,29 +38,50 @@ public enum DaemonStatus: Sendable {
 @Observable
 public final class DaemonManager {
     public private(set) var status: DaemonStatus = .stopped
+    public private(set) var permissionStatus: AccessibilityPermissionStatus
 
-    @ObservationIgnored @Environment(\.settingsStore) private var settingsStore
+    @ObservationIgnored @Environment(\.settingsStore) private var defaultSettingsStore
+    @ObservationIgnored private let settingsStoreOverride: SettingsStore?
 
     private let daemon: DaemonProtocol
+    private let requestPermissions: @MainActor () -> AccessibilityPermissionStatus
     private var restartTask: Task<Void, Never>?
-    @ObservationIgnored private lazy var permissionsMonitor =
-        PermissionsMonitor { [weak self] in
-            self?.handleAccessibilityPermissionsRevoked()
-        }
+    @ObservationIgnored private let permissionsMonitor: PermissionsMonitor
+
+    private var settingsStore: SettingsStore {
+        settingsStoreOverride ?? defaultSettingsStore
+    }
 
     public var version: VersionInfo { daemon.version }
 
-    public init(daemon: DaemonProtocol) {
+    public init(
+        daemon: DaemonProtocol,
+        permissionsMonitor: PermissionsMonitor? = nil,
+        settingsStore: SettingsStore? = nil,
+        requestPermissions: @escaping @MainActor () -> AccessibilityPermissionStatus =
+            DaemonManager.requestAccessibilityPermissions
+    ) {
+        let monitor = permissionsMonitor ?? PermissionsMonitor()
         self.daemon = daemon
-        permissionsMonitor.start()
+        self.settingsStoreOverride = settingsStore
+        self.requestPermissions = requestPermissions
+        self.permissionsMonitor = monitor
+        monitor.start()
+        self.permissionStatus = monitor.currentStatus
+        monitor.onStatusChange = { [weak self] newStatus in
+            self?.handlePermissionStatusChange(newStatus)
+        }
     }
 
     public func start() {
+        restartTask?.cancel()
+        restartTask = nil
         performStart(with: settingsStore.daemonOptions)
     }
 
     public func stop() {
         restartTask?.cancel()
+        restartTask = nil
         daemon.stop()
         status = .stopped
     }
@@ -72,8 +93,11 @@ public final class DaemonManager {
         case .stopped, .genericError:
             start()
         case .accessibilityPermissionDenied:
-            if requestAccessibilityPermissions() {
+            let requested = requestPermissions()
+            if requested == .granted {
                 start()
+            } else {
+                syncDeniedPermissionStatus(requested)
             }
         }
     }
@@ -85,11 +109,12 @@ public final class DaemonManager {
         guard status == .running || status == .genericError else { return }
 
         restartTask?.cancel()
-        restartTask = Task {
+        restartTask = Task { [weak self] in
             // Debounce for 250ms to avoid rapid restarts while typing/sliding.
             try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            performStart(with: settingsStore.daemonOptions)
+            guard !Task.isCancelled, let self else { return }
+            self.restartTask = nil
+            self.performStart(with: self.settingsStore.daemonOptions)
         }
     }
 
@@ -97,26 +122,51 @@ public final class DaemonManager {
         do {
             try daemon.start(options: options)
             status = .running
+            permissionStatus = .granted
+            permissionsMonitor.updateCurrentStatus(.granted)
         } catch DaemonError.accessibilityPermissionDenied {
             status = .accessibilityPermissionDenied
+            syncDeniedPermissionStatus()
         } catch {
             status = .genericError
+            permissionStatus = permissionsMonitor.refreshCurrentStatus()
         }
     }
 
-    private func requestAccessibilityPermissions() -> Bool {
+    private func syncDeniedPermissionStatus(
+        _ checked: AccessibilityPermissionStatus? = nil
+    ) {
+        let resolved = checked ?? permissionsMonitor.refreshCurrentStatus()
+        let effectiveStatus: AccessibilityPermissionStatus =
+            resolved == .granted ? .denied : resolved
+        permissionStatus = effectiveStatus
+        permissionsMonitor.updateCurrentStatus(effectiveStatus)
+    }
+
+    public static func requestAccessibilityPermissions() -> AccessibilityPermissionStatus {
         let options =
             [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true]
             as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
+        return AXIsProcessTrustedWithOptions(options) ? .granted : .denied
     }
 
-    private func handleAccessibilityPermissionsRevoked() {
-        restartTask?.cancel()
+    private func handlePermissionStatusChange(
+        _ newStatus: AccessibilityPermissionStatus
+    ) {
+        permissionStatus = newStatus
 
-        guard status == .running || status == .genericError else { return }
+        if newStatus == .granted {
+            if status == .accessibilityPermissionDenied {
+                start()
+            }
+        } else {
+            restartTask?.cancel()
+            restartTask = nil
 
-        daemon.stop()
-        status = .accessibilityPermissionDenied
+            guard status == .running || status == .genericError else { return }
+
+            daemon.stop()
+            status = .accessibilityPermissionDenied
+        }
     }
 }
