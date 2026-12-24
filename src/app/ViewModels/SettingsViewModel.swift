@@ -6,6 +6,7 @@ import Observation
 import ServiceManagement
 import SwiftProtobuf
 import SwiftUI
+import UniformTypeIdentifiers
 
 private func toProtoDuration(fromNanoseconds totalNanos: Int64)
     -> Google_Protobuf_Duration
@@ -34,11 +35,17 @@ final class SettingsViewModel: SettingsViewModelProtocol {
 
     private let daemonManager: DaemonManager
     private let updaterManager: UpdaterManager
+    private let loggingManager: LoggingManager
     private var cachedLaunchAtLogin: Bool = false
 
-    init(daemonManager: DaemonManager, updaterManager: UpdaterManager) {
+    init(
+        daemonManager: DaemonManager,
+        updaterManager: UpdaterManager,
+        loggingManager: LoggingManager
+    ) {
         self.daemonManager = daemonManager
         self.updaterManager = updaterManager
+        self.loggingManager = loggingManager
     }
 
     var selectedTab: SettingsViewTab = .general
@@ -269,6 +276,37 @@ final class SettingsViewModel: SettingsViewModelProtocol {
         return "\(appVersion) (\(version))"
     }
 
+    // MARK: - Diagnostic logging settings
+
+    var diagnosticLoggingEnabled: Bool {
+        get { loggingManager.isEnabled }
+        set { loggingManager.setEnabled(newValue) }
+    }
+
+    var diagnosticVModuleMode: VModuleMode {
+        get { loggingManager.vmoduleMode }
+        set { loggingManager.setVModuleMode(newValue) }
+    }
+
+    var customVModuleText: String {
+        get { loggingManager.customVModuleText }
+        set { loggingManager.customVModuleText = newValue }
+    }
+
+    var hasUnappliedCustomVModule: Bool {
+        loggingManager.hasUnappliedCustomVModule
+    }
+
+    var vmoduleError: String? { loggingManager.vmoduleError }
+
+    var diagnosticBufferSummary: String { loggingManager.bufferSummary }
+
+    var diagnosticLogsTrimmed: Bool { loggingManager.logsTrimmed }
+
+    var saveLogError: String? { loggingManager.saveError }
+
+    var isSavingDiagnosticLogs: Bool { loggingManager.isSaving }
+
     public func refreshLaunchAtLogin() {
         self.cachedLaunchAtLogin =
             switch SMAppService.mainApp.status {
@@ -294,5 +332,33 @@ final class SettingsViewModel: SettingsViewModelProtocol {
 
     public func quitApplication() { NSApplication.shared.terminate(nil) }
 
+    public func applyCustomVModule() { loggingManager.applyCustomVModule() }
+
+    public func refreshDiagnosticLogStats() { loggingManager.refreshStats() }
+
+    public func saveDiagnosticLogs() {
+        guard !loggingManager.isSaving else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = Self.defaultLogFilename()
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [.gzip]
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { @MainActor in
+            if await loggingManager.saveLogs(to: url) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+        }
+    }
+
     private func scheduleRestart() { daemonManager.scheduleRestart() }
+
+    private static func defaultLogFilename(now: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+        return "FasterSwiper-\(formatter.string(from: now)).log.gz"
+    }
 }

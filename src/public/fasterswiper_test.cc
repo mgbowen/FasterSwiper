@@ -3,10 +3,13 @@
 #include "src/proto-util.h"
 #include "src/public/fasterswiper.pb.h"
 
+#include <filesystem>
 #include <string>
 #include <thread>
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -200,6 +203,97 @@ TEST(FasterSwiperTest, PreserveExplicitFalseSyncToDisplayRefreshRate) {
   EXPECT_EQ(output.frames_per_second(), 144);
 }
 
+TEST(FasterSwiperTest, DiagnosticLoggingCApiRoundTrip) {
+  const absl::Cleanup cleanup = [&] { FS_SetDiagnosticLogging(false, ""); };
+
+  EXPECT_FALSE(FS_GetVModule(nullptr, nullptr));
+  const std::string null_vmodule_error = ReadCApiString(FS_GetLastError);
+  EXPECT_FALSE(null_vmodule_error.empty());
+
+  // FS_GetLastError must never modify the stored error.
+  EXPECT_FALSE(FS_GetLastError(nullptr, nullptr));
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), null_vmodule_error);
+
+  const char* default_vmodule = FS_GetDefaultVModule();
+  ASSERT_NE(default_vmodule, nullptr);
+  EXPECT_NE(std::string(default_vmodule).find("space-state=1"),
+            std::string::npos);
+
+  FS_DiagnosticLogStats stats{};
+  FS_GetDiagnosticLogStats(&stats);
+  EXPECT_FALSE(stats.enabled);
+  EXPECT_EQ(stats.buffered_bytes, 0U);
+
+  EXPECT_FALSE(FS_SetDiagnosticLogging(true, "bad_entry"));
+  const std::string bad_entry_error = ReadCApiString(FS_GetLastError);
+  EXPECT_FALSE(bad_entry_error.empty());
+
+  // Too-small buffer returns false and updates *out_len to the required size.
+  size_t small_len = 1;
+  std::string small_buf(small_len, '\0');
+  EXPECT_FALSE(FS_GetLastError(small_buf.data(), &small_len));
+  EXPECT_EQ(small_len, bad_entry_error.size());
+
+  ASSERT_TRUE(FS_SetDiagnosticLogging(true, default_vmodule));
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+
+  const std::string active_default = ReadCApiString(FS_GetVModule);
+  EXPECT_EQ(active_default, std::string(default_vmodule));
+
+  small_len = 1;
+  small_buf.assign(small_len, '\0');
+  EXPECT_FALSE(FS_GetVModule(small_buf.data(), &small_len));
+  EXPECT_EQ(small_len, active_default.size());
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  ASSERT_TRUE(FS_SetVModule("space-state=2"));
+  EXPECT_EQ(ReadCApiString(FS_GetVModule), "space-state=2");
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+
+  FS_GetDiagnosticLogStats(&stats);
+  EXPECT_TRUE(stats.enabled);
+  EXPECT_GT(stats.buffered_bytes, 0U);
+  EXPECT_TRUE(stats.has_timestamps);
+  EXPECT_LE(stats.earliest_unix_nanos, stats.latest_unix_nanos);
+
+  const std::filesystem::path log_path =
+      std::filesystem::temp_directory_path() /
+      ("fasterswiper_capi_log_test_" +
+       std::to_string(absl::ToUnixNanos(absl::Now())) + ".log.gz");
+  const absl::Cleanup remove_file = [&] {
+    std::error_code ec;
+    std::filesystem::remove(log_path, ec);
+  };
+
+  size_t bytes_written = 0;
+  // Failed save leaves buffered logs intact and records an error message.
+  EXPECT_FALSE(FS_SaveDiagnosticLogs(
+      std::filesystem::temp_directory_path().string().c_str(), &bytes_written));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+  FS_GetDiagnosticLogStats(&stats);
+  EXPECT_GT(stats.buffered_bytes, 0U);
+
+  ASSERT_TRUE(FS_SaveDiagnosticLogs(log_path.string().c_str(), &bytes_written));
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+  EXPECT_GT(bytes_written, 0U);
+  EXPECT_TRUE(std::filesystem::exists(log_path));
+
+  // Successful save clears buffered logs while keeping logging enabled.
+  FS_GetDiagnosticLogStats(&stats);
+  EXPECT_TRUE(stats.enabled);
+  EXPECT_EQ(stats.buffered_bytes, 0U);
+  EXPECT_EQ(stats.dropped_bytes, 0U);
+  EXPECT_FALSE(stats.has_timestamps);
+
+  ASSERT_TRUE(FS_SetDiagnosticLogging(false, ""));
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+
+  FS_GetDiagnosticLogStats(&stats);
+  EXPECT_FALSE(stats.enabled);
+  EXPECT_EQ(stats.buffered_bytes, 0U);
+  EXPECT_FALSE(stats.has_timestamps);
+}
+
 TEST(FasterSwiperTest, LastErrorAcrossDaemonAndOptionsCApi) {
   // FS_LoadDefaultDaemonOptions
   EXPECT_FALSE(FS_LoadDefaultDaemonOptions(nullptr));
@@ -291,6 +385,9 @@ TEST(FasterSwiperTest, LastErrorAcrossDaemonAndOptionsCApi) {
   const std::string saved_error = ReadCApiString(FS_GetLastError);
   FS_VersionInfo version_info{};
   FS_GetVersionInfo(&version_info);
+  EXPECT_NE(FS_GetDefaultVModule(), nullptr);
+  FS_DiagnosticLogStats stats{};
+  FS_GetDiagnosticLogStats(&stats);
   EXPECT_EQ(ReadCApiString(FS_GetLastError), saved_error);
 
   // FS_DestroyDaemonOptions
@@ -321,6 +418,14 @@ TEST(FasterSwiperTest, LastErrorIsThreadLocal) {
 }
 
 TEST(FasterSwiperTest, SizeQueryAcceptsUninitializedLength) {
+  const absl::Cleanup cleanup = [&] { FS_SetDiagnosticLogging(false, ""); };
+  ASSERT_TRUE(FS_SetDiagnosticLogging(true, "space-state=1"));
+
+  // NOLINTNEXTLINE(cppcoreguidelines-init-variables)
+  size_t uninit_vmodule_len;
+  ASSERT_TRUE(FS_GetVModule(nullptr, &uninit_vmodule_len));
+  EXPECT_EQ(uninit_vmodule_len, std::string("space-state=1").size());
+
   FS_DaemonOptions* options = nullptr;
   ASSERT_TRUE(FS_LoadDefaultDaemonOptions(&options));
   ASSERT_NE(options, nullptr);

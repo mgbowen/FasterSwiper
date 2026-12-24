@@ -18,8 +18,8 @@ void FS_Init(int argc, char** argv);
 // All fallible FS_* functions (those returning bool or a pointer, except
 // FS_GetLastError itself) clear the calling thread's last error on entry and
 // populate it on failure. FS_GetLastError never modifies the last error.
-// Non-fallible functions (FS_Init, FS_GetVersionInfo) do not modify the last
-// error.
+// Non-fallible functions (FS_Init, FS_GetVersionInfo, FS_GetDefaultVModule,
+// FS_GetDiagnosticLogStats) do not modify the last error.
 bool FS_GetLastError(char* out_error, size_t* out_len);
 
 typedef struct FS_DaemonOptions FS_DaemonOptions;
@@ -63,6 +63,26 @@ typedef struct {
 
 // Gets the version information for FasterSwiper.
 void FS_GetVersionInfo(FS_VersionInfo* info);
+
+typedef struct {
+  bool enabled;
+  size_t buffered_bytes;
+  size_t dropped_bytes;
+  bool has_timestamps;
+  int64_t earliest_unix_nanos;
+  int64_t latest_unix_nanos;
+} FS_DiagnosticLogStats;
+
+const char* FS_GetDefaultVModule(void);
+
+// Copies the active --vmodule string (not NUL-terminated) into out_vmodule.
+// Uses the same two-call sizing protocol as FS_GetLastError.
+bool FS_GetVModule(char* out_vmodule, size_t* out_len);
+
+bool FS_SetDiagnosticLogging(bool enabled, const char* vmodule);
+bool FS_SetVModule(const char* vmodule);
+void FS_GetDiagnosticLogStats(FS_DiagnosticLogStats* out_stats);
+bool FS_SaveDiagnosticLogs(const char* path, size_t* out_bytes_written);
 
 #ifdef __cplusplus
 }

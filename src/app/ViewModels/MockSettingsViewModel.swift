@@ -80,9 +80,24 @@ public final class MockSettingsViewModel: SettingsViewModelProtocol {
 
     public var versionText: String = "Version v99.99.99 (1234abc, dirty)"
 
+    // Diagnostic logging settings
+    public var diagnosticLoggingEnabled: Bool = false
+    public var diagnosticVModuleMode: VModuleMode = .default
+    public var customVModuleText: String =
+        "space-state=2,physical-event-handler=1"
+    public var hasUnappliedCustomVModule: Bool = false
+    public var vmoduleError: String? = nil
+    public var diagnosticBufferSummary: String = "1.4 MB"
+    public var diagnosticLogsTrimmed: Bool = false
+    public var saveLogError: String? = nil
+    public var isSavingDiagnosticLogs: Bool = false
+
     public func refreshLaunchAtLogin() {}
     public func toggleDaemon() {}
     public func openPermissionsSettings() {}
     public func checkForUpdates() {}
     public func quitApplication() {}
+    public func applyCustomVModule() {}
+    public func refreshDiagnosticLogStats() {}
+    public func saveDiagnosticLogs() {}
 }

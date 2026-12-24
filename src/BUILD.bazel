@@ -148,6 +148,90 @@ cc_library(
 )
 
 cc_library(
+    name = "gzip",
+    srcs = ["gzip.cc"],
+    hdrs = ["gzip.h"],
+    linkopts = ["-lz"],
+    deps = [
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:cord",
+    ],
+)
+
+cc_library(
+    name = "gzip-test-util",
+    testonly = True,
+    srcs = ["gzip-test-util.cc"],
+    hdrs = ["gzip-test-util.h"],
+    linkopts = ["-lz"],
+    deps = [
+        "@abseil-cpp//absl/cleanup",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "gzip_test",
+    srcs = ["gzip_test.cc"],
+    deps = [
+        ":gzip",
+        ":gzip-test-util",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings:cord",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "logging-config",
+    srcs = ["logging-config.cc"],
+    hdrs = ["logging-config.h"],
+    deps = [
+        ":gzip",
+        ":version",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/base:no_destructor",
+        "@abseil-cpp//absl/flags:reflection",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:flags",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:cord",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
+    ],
+)
+
+cc_test(
+    name = "logging-config_test",
+    srcs = ["logging-config_test.cc"],
+    deps = [
+        ":gzip-test-util",
+        ":logging-config",
+        "@abseil-cpp//absl/flags:reflection",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:vlog_is_on",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "hotkeys",
     srcs = ["hotkeys.cc"],
     hdrs = ["hotkeys.h"],

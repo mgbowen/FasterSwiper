@@ -5,6 +5,7 @@
 #include "src/easing.h"
 #include "src/engine/physical-event-handler.h"
 #include "src/event-tap-manager.h"
+#include "src/logging-config.h"
 #include "src/macos-private.h"
 #include "src/proto-util.h"
 #include "src/public/fasterswiper.pb.h"
@@ -459,7 +460,80 @@ void FS_GetVersionInfo(FS_VersionInfo* info) {
   info->is_dirty = fasterswiper::kGitIsDirty;
 }
 
+const char* FS_GetDefaultVModule(void) {
+  return fasterswiper::kDefaultVModule.data();
+}
+
+bool FS_GetVModule(char* out_vmodule, size_t* out_len) {
+  LastError().clear();
+  return CopyBytesToBufferWithError(fasterswiper::GetVModule(), out_vmodule,
+                                    out_len);
+}
+
 bool FS_GetLastError(char* out_error, size_t* out_len) {
   return CopyBytesToBuffer(LastError(), out_error, out_len);
+}
+
+bool FS_SetDiagnosticLogging(bool enabled, const char* vmodule) {
+  LastError().clear();
+  const absl::string_view vmodule_view(vmodule != nullptr ? vmodule : "");
+  const absl::Status status =
+      fasterswiper::SetDiagnosticLogging(enabled, vmodule_view);
+  if (!status.ok()) {
+    LastError() = std::string(status.message());
+    return false;
+  }
+  return true;
+}
+
+bool FS_SetVModule(const char* vmodule) {
+  LastError().clear();
+  const absl::string_view vmodule_view(vmodule != nullptr ? vmodule : "");
+  const absl::Status status = fasterswiper::SetVModule(vmodule_view);
+  if (!status.ok()) {
+    LastError() = std::string(status.message());
+    return false;
+  }
+  return true;
+}
+
+void FS_GetDiagnosticLogStats(FS_DiagnosticLogStats* out_stats) {
+  if (out_stats == nullptr) {
+    return;
+  }
+  *out_stats = FS_DiagnosticLogStats{};
+  const fasterswiper::DiagnosticLogStats stats =
+      fasterswiper::GetDiagnosticLogStats();
+  out_stats->enabled = stats.enabled;
+  out_stats->buffered_bytes = stats.buffered_bytes;
+  out_stats->dropped_bytes = stats.dropped_bytes;
+  if (stats.earliest_timestamp.has_value() &&
+      stats.latest_timestamp.has_value()) {
+    out_stats->has_timestamps = true;
+    out_stats->earliest_unix_nanos =
+        absl::ToUnixNanos(*stats.earliest_timestamp);
+    out_stats->latest_unix_nanos = absl::ToUnixNanos(*stats.latest_timestamp);
+  }
+}
+
+bool FS_SaveDiagnosticLogs(const char* path, size_t* out_bytes_written) {
+  LastError().clear();
+  if (out_bytes_written != nullptr) {
+    *out_bytes_written = 0;
+  }
+  if (path == nullptr) {
+    LastError() = "Diagnostic log path must not be null";
+    return false;
+  }
+  const absl::StatusOr<size_t> bytes_written =
+      fasterswiper::SaveDiagnosticLogs(path);
+  if (!bytes_written.ok()) {
+    LastError() = std::string(bytes_written.status().message());
+    return false;
+  }
+  if (out_bytes_written != nullptr) {
+    *out_bytes_written = *bytes_written;
+  }
+  return true;
 }
 }

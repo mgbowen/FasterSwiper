@@ -9,6 +9,7 @@ swift_library(
         "CApiHelpers.swift",
         "Daemon.swift",
         "DaemonOptions.swift",
+        "Logging.swift",
         "SapoPermissions.swift",
     ],
     module_name = "FasterSwiper_Daemon",

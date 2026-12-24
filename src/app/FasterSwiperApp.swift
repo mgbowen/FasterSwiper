@@ -68,6 +68,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct FasterSwiperApp: App {
     @State private var daemonManager: DaemonManager
+    @State private var loggingManager: LoggingManager
     @State private var updaterManager: UpdaterManager
     @State private var settingsViewModel: SettingsViewModel
     @Environment(\.settingsStore) private var settingsStore
@@ -75,14 +76,24 @@ struct FasterSwiperApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     init() {
-        let manager = DaemonManager(daemon: Daemon())
+        let daemon = Daemon()
+        let logging = LoggingManager(
+            loggingService: LoggingService(),
+            settingsStore: .shared
+        )
+        let manager = DaemonManager(
+            daemon: daemon,
+            settingsStore: .shared
+        )
         let updater = UpdaterManager(daemonManager: manager)
         let viewModel = SettingsViewModel(
             daemonManager: manager,
-            updaterManager: updater
+            updaterManager: updater,
+            loggingManager: logging
         )
 
         _daemonManager = State(initialValue: manager)
+        _loggingManager = State(initialValue: logging)
         _updaterManager = State(initialValue: updater)
         _settingsViewModel = State(initialValue: viewModel)
 

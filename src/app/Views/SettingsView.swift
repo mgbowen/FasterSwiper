@@ -36,6 +36,8 @@ public struct SettingsView<VM: SettingsViewModelProtocol>: View {
                     AnimationSettingsView(viewModel: viewModel)
                 case .keyboard:
                     KeyboardSettingsView(viewModel: viewModel)
+                case .advanced:
+                    AdvancedSettingsView(viewModel: viewModel)
                 case .about:
                     AboutSettingsView(viewModel: viewModel)
                 }
@@ -496,6 +498,127 @@ struct KeyboardSettingsView<VM: SettingsViewModelProtocol>: View {
     }
 }
 
+struct AdvancedSettingsView<VM: SettingsViewModelProtocol>: View {
+    @Bindable var viewModel: VM
+
+    var body: some View {
+        Form {
+            Section("Diagnostic Logging") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(
+                        "Enable diagnostic logging",
+                        isOn: $viewModel.diagnosticLoggingEnabled
+                    )
+                    Text(
+                        "Logs are stored in a limited in-memory buffer and are not written to disk until you save them. Turning this off clears all stored logs."
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 48)
+                }
+
+                Group {
+                    Picker(
+                        "Verbosity",
+                        selection: $viewModel.diagnosticVModuleMode
+                    ) {
+                        ForEach(VModuleMode.allCases) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+
+                    if viewModel.diagnosticVModuleMode == .custom {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                TextField(
+                                    "vmodule",
+                                    text: $viewModel.customVModuleText
+                                )
+                                .labelsHidden()
+                                .textFieldStyle(.roundedBorder)
+                                .font(.footnote.monospaced())
+                                .onSubmit {
+                                    viewModel.applyCustomVModule()
+                                }
+                                Button("Apply") {
+                                    viewModel.applyCustomVModule()
+                                }
+                                .disabled(!viewModel.hasUnappliedCustomVModule)
+                            }
+                            if let error = viewModel.vmoduleError {
+                                Text(error)
+                                    .font(.callout)
+                                    .foregroundStyle(.red)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            } else {
+                                Text("Press Return or click Apply to update.")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if viewModel.diagnosticVModuleMode != .custom,
+                        let error = viewModel.vmoduleError
+                    {
+                        Text(error)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .disabled(!viewModel.diagnosticLoggingEnabled && viewModel.vmoduleError == nil)
+
+                if viewModel.diagnosticLoggingEnabled {
+                    LabeledContent("Buffered logs") {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(viewModel.diagnosticBufferSummary)
+                                .foregroundStyle(.secondary)
+                            if viewModel.diagnosticLogsTrimmed {
+                                Text("Oldest logs trimmed (10 MB limit)")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Spacer()
+                        Button("Save Logs…") {
+                            viewModel.saveDiagnosticLogs()
+                        }
+                        .disabled(!viewModel.diagnosticLoggingEnabled || viewModel.isSavingDiagnosticLogs)
+                    }
+
+                    if let saveError = viewModel.saveLogError {
+                        Text(saveError)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .toggleStyle(.switch)
+        .task(id: viewModel.diagnosticLoggingEnabled) {
+            guard viewModel.diagnosticLoggingEnabled else { return }
+            viewModel.refreshDiagnosticLogStats()
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                viewModel.refreshDiagnosticLogStats()
+            }
+        }
+    }
+}
+
 struct AboutSettingsView<VM: SettingsViewModelProtocol>: View {
     @State var viewModel: VM
 
@@ -593,6 +716,12 @@ struct AboutSettingsView<VM: SettingsViewModelProtocol>: View {
 #Preview("Keyboard") {
     SettingsView(
         viewModel: MockSettingsViewModel(selectedTab: .keyboard)
+    )
+}
+
+#Preview("Advanced") {
+    SettingsView(
+        viewModel: MockSettingsViewModel(selectedTab: .advanced)
     )
 }
 

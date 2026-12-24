@@ -19,6 +19,7 @@ cc_library(
         "//src:compatibility",
         "//src:easing",
         "//src:event-tap-manager",
+        "//src:logging-config",
         "//src:macos-private",
         "//src:proto-util",
         "//src:version",

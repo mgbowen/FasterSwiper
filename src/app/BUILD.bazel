@@ -19,6 +19,7 @@ swift_library(
     name = "FasterSwiper_Core",
     srcs = [
         "DaemonManager.swift",
+        "LoggingManager.swift",
         "PermissionsMonitor.swift",
         "SettingsStore.swift",
     ],
@@ -52,6 +53,7 @@ swift_library(
     srcs = [
         "DaemonManagerTests.swift",
         "FakeDarwinNotificationRegistrar.swift",
+        "LoggingManagerTests.swift",
         "PermissionsMonitorTests.swift",
     ],
     deps = [

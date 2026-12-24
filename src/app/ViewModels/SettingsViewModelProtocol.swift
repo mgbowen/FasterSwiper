@@ -52,10 +52,25 @@ public enum SettingsPermissionStatus: Equatable, Hashable, Sendable {
     case denied
 }
 
+public enum VModuleMode: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case `default`
+    case custom
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .default: "Default"
+        case .custom: "Custom"
+        }
+    }
+}
+
 public enum SettingsViewTab: String, CaseIterable, Identifiable, Hashable {
     case general
     case animation
     case keyboard
+    case advanced
     case about
 
     public var id: String { rawValue }
@@ -67,6 +82,7 @@ public enum SettingsViewTab: String, CaseIterable, Identifiable, Hashable {
         case .general: "General"
         case .animation: "Animation"
         case .keyboard: "Keyboard"
+        case .advanced: "Advanced"
         case .about: "About"
         }
     }
@@ -76,6 +92,7 @@ public enum SettingsViewTab: String, CaseIterable, Identifiable, Hashable {
         case .general: "gear"
         case .animation: "slider.horizontal.3"
         case .keyboard: "keyboard"
+        case .advanced: "wrench.and.screwdriver"
         case .about: "info.circle"
         }
     }
@@ -123,9 +140,23 @@ public protocol SettingsViewModelProtocol: AnyObject, Observable {
 
     var versionText: String { get }
 
+    // Diagnostic logging settings
+    var diagnosticLoggingEnabled: Bool { get set }
+    var diagnosticVModuleMode: VModuleMode { get set }
+    var customVModuleText: String { get set }
+    var hasUnappliedCustomVModule: Bool { get }
+    var vmoduleError: String? { get }
+    var diagnosticBufferSummary: String { get }
+    var diagnosticLogsTrimmed: Bool { get }
+    var saveLogError: String? { get }
+    var isSavingDiagnosticLogs: Bool { get }
+
     func refreshLaunchAtLogin()
     func toggleDaemon()
     func openPermissionsSettings()
     func checkForUpdates()
     func quitApplication()
+    func applyCustomVModule()
+    func refreshDiagnosticLogStats()
+    func saveDiagnosticLogs()
 }
