@@ -45,11 +45,13 @@ protected:
                 ("fasterswiper_logging_test_" +
                  std::to_string(absl::ToUnixNanos(absl::Now())));
     std::filesystem::create_directories(temp_dir_);
+    SetDiagnosticOptionsSummary("");
     ASSERT_TRUE(SetDiagnosticLogging(false, "").ok());
   }
 
   void TearDown() override {
     (void)SetDiagnosticLogging(false, "");
+    SetDiagnosticOptionsSummary("");
     std::error_code ec;
     std::filesystem::remove_all(temp_dir_, ec);
   }
@@ -99,6 +101,7 @@ TEST_F(LoggingConfigTest, LiveVLogTogglingPreservesAndClearsLogs) {
   EXPECT_FALSE(SetDiagnosticLogging(true, "bad_entry").ok());
   EXPECT_FALSE(GetDiagnosticLogStats().enabled);
 
+  SetDiagnosticOptionsSummary("frames_per_second: 120");
   ASSERT_TRUE(SetDiagnosticLogging(true, "logging-config_test=1").ok());
   EXPECT_TRUE(GetDiagnosticLogStats().enabled);
   EXPECT_EQ(GetVModule(), "logging-config_test=1");
@@ -122,6 +125,10 @@ TEST_F(LoggingConfigTest, LiveVLogTogglingPreservesAndClearsLogs) {
   ASSERT_TRUE(bytes.ok()) << bytes.status();
 
   const std::string content = MustGunzip(ReadFile(out_path));
+  EXPECT_THAT(content, HasSubstr("macOS: "));
+  EXPECT_THAT(content, HasSubstr("IsMacOS27="));
+  EXPECT_THAT(content, HasSubstr("Natural scrolling: "));
+  EXPECT_THAT(content, HasSubstr("Active options: frames_per_second: 120"));
   EXPECT_THAT(content, HasSubstr("Diagnostic logging enabled"));
   EXPECT_THAT(content, HasSubstr("MARKER_V1_BEFORE_UPDATE"));
   EXPECT_THAT(content, Not(HasSubstr("MARKER_V2_SHOULD_NOT_APPEAR")));
@@ -341,6 +348,10 @@ TEST_F(LoggingConfigTest, SaveSnapshotCompressed) {
   const std::string expected_local_t3 =
       absl::FormatTime("%Y-%m-%d %H:%M:%S %z", t3, absl::LocalTimeZone());
 
+  EXPECT_THAT(inflated, HasSubstr("macOS: "));
+  EXPECT_THAT(inflated, HasSubstr("IsMacOS27="));
+  EXPECT_THAT(inflated, HasSubstr("Natural scrolling: "));
+  EXPECT_THAT(inflated, HasSubstr("Active options: none"));
   EXPECT_THAT(inflated, HasSubstr("Active vmodule: space-state=1"));
   EXPECT_THAT(inflated, HasSubstr(expected_local_t2));
   EXPECT_THAT(inflated, HasSubstr("2023-11-14T22:16:40+00:00"));
@@ -376,6 +387,7 @@ TEST_F(LoggingConfigTest, SaveDiagnosticLogsErrors) {
 }
 
 TEST_F(LoggingConfigTest, MultiThreadedStress) {
+  SetDiagnosticOptionsSummary("frames_per_second: 120");
   ASSERT_TRUE(SetDiagnosticLogging(true, "logging-config_test=1").ok());
 
   std::atomic<bool> stop{false};

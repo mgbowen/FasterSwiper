@@ -194,6 +194,8 @@ cc_library(
     srcs = ["logging-config.cc"],
     hdrs = ["logging-config.h"],
     deps = [
+        ":cf-util",
+        ":compatibility",
         ":gzip",
         ":version",
         "@abseil-cpp//absl/base:core_headers",
@@ -317,6 +319,7 @@ cc_test(
         ":ApplicationServices",
         ":space-state",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

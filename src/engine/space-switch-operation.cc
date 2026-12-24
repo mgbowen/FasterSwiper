@@ -266,9 +266,15 @@ void ContinuousSpaceSwitchOperation::SetPositionLocked(
   last_emitted_position_ = VisualPositionForGesture(
       new_position, origin_position_, latest_direction_);
   ++changed_count_;
-  PostEvent(event_sink, kGestureChanged,
-            axis_adapter_locked().NanoswipesToProgress(last_emitted_position_ -
-                                                       origin_position_));
+  const double emitted_progress = axis_adapter_locked().NanoswipesToProgress(
+      last_emitted_position_ - origin_position_);
+  VLOG(1) << "SetPositionLocked(): new_position=" << new_position
+          << ", previous_position_=" << previous_position_
+          << ", last_emitted_position_=" << last_emitted_position_
+          << ", holdback_applied=" << (last_emitted_position_ != new_position)
+          << ", emitted_progress=" << emitted_progress
+          << ", changed_count_=" << changed_count_;
+  PostEvent(event_sink, kGestureChanged, emitted_progress);
 }
 
 SpaceSwitchOperation::AnimationStepResult
@@ -281,6 +287,10 @@ ContinuousSpaceSwitchOperation::StepAnimationLocked(
       current_position_ == target_position) {
     pending_hold_target_.reset();
     previous_position_ = current_position_;
+    VLOG(1) << "StepAnimationLocked(): resolving hold tick target_position="
+            << target_position
+            << ", last_emitted_position_=" << last_emitted_position_
+            << ", changed_count_=" << changed_count_;
     if (gesture_started_) {
       ++changed_count_;
       PostEvent(event_sink, kGestureChanged,
@@ -305,6 +315,12 @@ ContinuousSpaceSwitchOperation::StepAnimationLocked(
     // kAnimatedCommitMaxPenultimateGap on the final tick. Hold at
     // target_position (emitting target - holdback) for one extra VSync so
     // Dock settles near the target before Commit() selects final velocity.
+    VLOG(1) << "StepAnimationLocked(): holding one extra VSync at "
+               "target_position="
+            << target_position << ", previous_position_=" << previous_position_
+            << ", penultimate_gap="
+            << std::abs(target_position - previous_position_)
+            << ", max_gap=" << kAnimatedCommitMaxPenultimateGap;
     pending_hold_target_ = target_position;
     return AnimationStepResult::kContinue;
   }
@@ -391,6 +407,19 @@ void ContinuousSpaceSwitchOperation::CommitLocked(
         kInstantFinalVelocityPerSpace * static_cast<double>(space_count),
         kMaxFinalVelocity);
   }
+
+  VLOG(1) << "CommitLocked(): space_count=" << space_count
+          << ", raw_num_spaces=" << raw_num_spaces
+          << ", num_spaces=" << num_spaces
+          << ", target_position=" << target_position
+          << ", previous_position_=" << previous_position_
+          << ", penultimate_gap=" << penultimate_gap
+          << ", changed_count_=" << changed_count_
+          << ", pre_commit_past_target=" << pre_commit_past_target
+          << ", prev_past_target=" << prev_past_target
+          << ", is_far_side_overwrite_risk=" << is_far_side_overwrite_risk
+          << ", is_normal_animated_commit=" << is_normal_animated_commit
+          << ", final_velocity=" << final_velocity;
 
   for (int64_t i = 0; i < num_spaces - 1; ++i) {
     PostEvent(event_sink, kGestureEnded,

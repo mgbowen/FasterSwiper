@@ -373,6 +373,10 @@ FS_Daemon* FS_Create(FS_DaemonOptions* options) {
     return nullptr;
   }
 
+  const std::string options_summary = options->options.ShortDebugString();
+  fasterswiper::SetDiagnosticOptionsSummary(options_summary);
+  LOG(INFO) << "Daemon created with options: " << options_summary;
+
   return new FS_Daemon{
       .options = absl::WrapUnique(options),
       .physical_event_handler = std::move(physical_event_handler),

@@ -1,5 +1,7 @@
 #include "src/logging-config.h"
 
+#include "src/cf-util.h"
+#include "src/compatibility.h"
 #include "src/gzip.h"
 #include "src/version.h"
 
@@ -25,6 +27,7 @@
 #include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
+#include <sys/sysctl.h>
 
 namespace fasterswiper {
 namespace {
@@ -33,6 +36,7 @@ struct ControllerState {
   absl::Mutex mutex;
   std::unique_ptr<RingBufferLogSink> sink ABSL_GUARDED_BY(mutex);
   uint64_t sink_generation ABSL_GUARDED_BY(mutex) = 0;
+  std::string options_summary ABSL_GUARDED_BY(mutex);
 };
 
 ControllerState& GetController() {
@@ -69,11 +73,49 @@ std::string FormatTimestampPair(absl::Time ts) {
   return absl::StrFormat("%s (%s)", local, utc);
 }
 
+std::string ReadSysctlString(const char* name) {
+  size_t len = 0;
+  if (::sysctlbyname(name, nullptr, &len, nullptr, 0) != 0 || len == 0) {
+    return "";
+  }
+  std::string value(len, '\0');
+  if (::sysctlbyname(name, value.data(), &len, nullptr, 0) != 0) {
+    return "";
+  }
+  while (!value.empty() && value.back() == '\0') {
+    value.pop_back();
+  }
+  return value;
+}
+
+std::string GetMacOSVersionString() {
+  std::string product = ReadSysctlString("kern.osproductversion");
+  std::string build = ReadSysctlString("kern.osversion");
+  if (product.empty() && build.empty()) {
+    return "unknown";
+  }
+  if (build.empty()) {
+    return product;
+  }
+  if (product.empty()) {
+    return build;
+  }
+  return absl::StrFormat("%s (%s)", product, build);
+}
+
 std::string BuildSnapshotHeader(const DiagnosticLogSnapshot& snapshot,
                                 absl::string_view vmodule) {
   const absl::string_view version = kVersion.value_or("HEAD");
   const absl::string_view short_hash = kGitCommitHash.substr(0, 7);
   const absl::string_view dirty_suffix = kGitIsDirty ? ", dirty" : "";
+  const std::string macos_version = GetMacOSVersionString();
+  const absl::string_view is_macos_27 = IsMacOS27() ? "true" : "false";
+  const absl::string_view natural_scrolling =
+      IsNaturalScrollingEnabled() ? "true" : "false";
+  const absl::string_view active_options =
+      snapshot.options_summary.empty()
+          ? absl::string_view("none")
+          : absl::string_view(snapshot.options_summary);
 
   std::string span = "none";
   if (snapshot.earliest_timestamp.has_value() &&
@@ -86,13 +128,17 @@ std::string BuildSnapshotHeader(const DiagnosticLogSnapshot& snapshot,
   std::string header = absl::StrFormat(
       "=== FasterSwiper Diagnostic Log ===\n"
       "Version: %s (%s%s)\n"
+      "macOS: %s (IsMacOS27=%s)\n"
+      "Natural scrolling: %s\n"
+      "Active options: %s\n"
       "Active vmodule: %s\n"
       "Log span: %s\n"
       "Buffered bytes: %zu\n"
       "Evicted bytes: %zu\n"
       "Max buffer bytes: %zu\n"
       "===================================\n",
-      version, short_hash, dirty_suffix, vmodule, span, snapshot.data.size(),
+      version, short_hash, dirty_suffix, macos_version, is_macos_27,
+      natural_scrolling, active_options, vmodule, span, snapshot.data.size(),
       snapshot.dropped_bytes, snapshot.max_bytes);
 
   if (snapshot.dropped_bytes > 0) {
@@ -277,6 +323,12 @@ absl::Status SetDiagnosticLogging(bool enabled, absl::string_view vmodule) {
   return flag_status;
 }
 
+void SetDiagnosticOptionsSummary(absl::string_view summary) {
+  ControllerState& controller = GetController();
+  absl::MutexLock lock(controller.mutex);
+  controller.options_summary = std::string(summary);
+}
+
 absl::Status SetVModule(absl::string_view vmodule) {
   ASSIGN_OR_RETURN(std::string normalized,
                    NormalizeAndValidateVModule(vmodule));
@@ -320,6 +372,7 @@ absl::StatusOr<size_t> SaveDiagnosticLogs(absl::string_view path) {
     }
     saved_generation = controller.sink_generation;
     snapshot = controller.sink->Snapshot();
+    snapshot.options_summary = controller.options_summary;
     vmodule = ReadVModuleFlag();
   }
   ASSIGN_OR_RETURN(const size_t bytes_written,

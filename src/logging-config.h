@@ -38,6 +38,7 @@ struct DiagnosticLogSnapshot {
   size_t max_bytes = 0;
   uint64_t last_seq = 0;
   uint64_t end_offset = 0;
+  std::string options_summary;
   std::optional<absl::Time> earliest_timestamp;
   std::optional<absl::Time> latest_timestamp;
 };
@@ -92,6 +93,7 @@ absl::StatusOr<size_t> SaveSnapshotToFile(const DiagnosticLogSnapshot& snapshot,
                                           absl::string_view path);
 
 absl::Status SetDiagnosticLogging(bool enabled, absl::string_view vmodule);
+void SetDiagnosticOptionsSummary(absl::string_view summary);
 absl::Status SetVModule(absl::string_view vmodule);
 std::string GetVModule();
 DiagnosticLogStats GetDiagnosticLogStats();

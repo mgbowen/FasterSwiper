@@ -136,6 +136,35 @@ private final class DisplayLinkSession: @unchecked Sendable {
             : kDefaultFallbackMaxFps
         self.screenName = screen.localizedName
 
+        if Log.vlogIsOn(1) {
+            let resolvedID = Self.displayID(for: screen) ?? kCGNullDirectDisplay
+            let awakeScreens = NSScreen.screens.filter { candidate in
+                guard let id = Self.displayID(for: candidate) else { return false }
+                return Self.isDisplayAwake(id)
+            }.count
+            let frame = screen.frame
+            Log.vlog(
+                1,
+                String(
+                    format:
+                        "DisplayLinkSession init: requested_display_id=%u resolved_display_id=%u screen=\"%@\" max_fps=%.0f frame=(%.1f,%.1f %.1fx%.1f) scale=%.2f separate_spaces=%@ awake_screens=%d duration_ms=%.2f fire_immediately=%@",
+                    displayID,
+                    resolvedID,
+                    self.screenName,
+                    self.maxFps,
+                    frame.origin.x,
+                    frame.origin.y,
+                    frame.size.width,
+                    frame.size.height,
+                    screen.backingScaleFactor,
+                    NSScreen.screensHaveSeparateSpaces ? "true" : "false",
+                    awakeScreens,
+                    Double(durationNs) / 1e6,
+                    fireImmediately ? "true" : "false"
+                )
+            )
+        }
+
         let target = DisplayLinkTarget(session: self)
         let link = screen.displayLink(
             target: target,

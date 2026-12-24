@@ -7,6 +7,7 @@
 #include "src/periodic-timer.h"
 
 #include <algorithm>
+#include <optional>
 #include <thread>
 
 #include <absl/base/no_destructor.h>
@@ -50,24 +51,30 @@ bool AxisAdapter::WaitForCommittedPositionChanged(
   // Wait for WindowServer to commit the space change.
   const int64_t start_time = UptimeInNanoseconds();
   const int64_t deadline_ns = start_time + absl::ToInt64Nanoseconds(deadline);
+  std::optional<int64_t> last_committed_position;
+  absl::Status last_error = absl::OkStatus();
   while (UptimeInNanoseconds() < deadline_ns) {
     const absl::StatusOr<int64_t> maybe_committed_position =
         committed_position();
     if (!maybe_committed_position.ok()) {
+      last_error = maybe_committed_position.status();
       VLOG_EVERY_N_SEC(1, 0.1)
           << "WaitForPendingCommit: failed to read committed position: "
-          << maybe_committed_position.status();
+          << last_error;
       std::this_thread::yield();
       continue;
     }
 
     const int64_t new_committed_position = *maybe_committed_position;
-
-    VLOG_EVERY_N_SEC(1, 0.1)
-        << "WaitForPendingCommit: waiting for gesture "
-           "commit, original_position="
-        << original_position << ", target_position=" << target_position
-        << ", new_committed_position=" << new_committed_position;
+    if (!last_committed_position.has_value() ||
+        *last_committed_position != new_committed_position) {
+      VLOG(1) << "WaitForPendingCommit: committed_position="
+              << new_committed_position
+              << ", original_position=" << original_position
+              << ", target_position=" << target_position << ", elapsed="
+              << absl::Nanoseconds(UptimeInNanoseconds() - start_time);
+      last_committed_position = new_committed_position;
+    }
 
     if (new_committed_position == target_position) {
       const int64_t commit_latency_ns = UptimeInNanoseconds() - start_time;
@@ -78,7 +85,17 @@ bool AxisAdapter::WaitForCommittedPositionChanged(
     std::this_thread::yield();
   }
 
-  LOG(ERROR) << "Waiting for pending commit exceeded deadline, bailing out";
+  if (last_committed_position.has_value()) {
+    LOG(ERROR) << "Waiting for pending commit exceeded deadline (" << deadline
+               << "), bailing out: original_position=" << original_position
+               << ", target_position=" << target_position
+               << ", last_committed_position=" << *last_committed_position;
+  } else {
+    LOG(ERROR) << "Waiting for pending commit exceeded deadline (" << deadline
+               << "), bailing out: original_position=" << original_position
+               << ", target_position=" << target_position
+               << ", last_error=" << last_error;
+  }
   return false;
 }
 

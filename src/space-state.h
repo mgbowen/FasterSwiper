@@ -14,11 +14,12 @@ namespace fasterswiper {
 struct Space {
   int64_t id = 0;
   bool is_desktop = false;
+  int64_t type = 0;
 
   template <typename Sink>
   friend void AbslStringify(Sink& sink, const Space& space) {
-    absl::Format(&sink, "Space{id=%d, is_desktop=%s}", space.id,
-                 space.is_desktop ? "true" : "false");
+    absl::Format(&sink, "Space{id=%d, is_desktop=%s, type=%d}", space.id,
+                 space.is_desktop ? "true" : "false", space.type);
   }
 };
 
@@ -46,20 +47,25 @@ public:
 
   int64_t count() const { return static_cast<int64_t>(spaces_.size()); }
 
+  double unit_factor() const { return unit_factor_; }
+
   [[nodiscard]] int64_t ProgressToSwipes(double progress) const;
   [[nodiscard]] double SwipesToProgress(int64_t nanoswipes) const;
 
   template <typename Sink>
   friend void AbslStringify(Sink& sink, const SpaceState& space_state) {
-    absl::Format(&sink,
-                 "SpaceState{display_id=%u, current_space=%v, count=%d, "
-                 "space_ids=[%s]}",
-                 space_state.display_id(), space_state.current_space(),
-                 space_state.count(),
-                 absl::StrJoin(space_state.spaces(), ", ",
-                               [](std::string* out, const Space& space) {
-                                 absl::StrAppend(out, space.id);
-                               }));
+    absl::Format(
+        &sink,
+        "SpaceState{display_id=%u, index=%d, count=%d, unit_factor=%.6f, "
+        "current_space=%v, spaces=[%s]}",
+        space_state.display_id(), space_state.index(), space_state.count(),
+        space_state.unit_factor(), space_state.current_space(),
+        absl::StrJoin(space_state.spaces(), ", ",
+                      [](std::string* out, const Space& space) {
+                        absl::StrAppendFormat(out, "%d(%s:%d)", space.id,
+                                              space.is_desktop ? "D" : "F",
+                                              space.type);
+                      }));
   }
 
 private:

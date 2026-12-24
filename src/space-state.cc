@@ -16,6 +16,8 @@
 #include <absl/status/status.h>
 #include <absl/status/status_macros.h>
 #include <absl/status/statusor.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
 
 namespace fasterswiper {
 
@@ -47,7 +49,8 @@ absl::StatusOr<CFUniquePtr<CFStringRef>> GetDisplayUuidString(
   return display_uuid_string;
 }
 
-absl::StatusOr<std::vector<CGDirectDisplayID>> GetDirectDisplayIdsUnderMouse() {
+absl::StatusOr<std::vector<CGDirectDisplayID>> GetDirectDisplayIdsUnderMouse(
+    CGPoint* out_mouse_point = nullptr) {
   CGEventRef raw_event = CGEventCreate(nullptr);
   if (!raw_event) {
     return absl::InternalError("Failed to create event");
@@ -55,6 +58,9 @@ absl::StatusOr<std::vector<CGDirectDisplayID>> GetDirectDisplayIdsUnderMouse() {
 
   auto event = WrapCFUnique(raw_event);
   const CGPoint point = CGEventGetLocation(event.get());
+  if (out_mouse_point != nullptr) {
+    *out_mouse_point = point;
+  }
 
   uint32_t display_count = 0;
   CGGetDisplaysWithPoint(point, 128, nullptr, &display_count);
@@ -70,9 +76,9 @@ absl::StatusOr<std::vector<CGDirectDisplayID>> GetDirectDisplayIdsUnderMouse() {
 }
 
 absl::StatusOr<std::vector<DisplayUnderMouse>>
-GetDisplaysUnderMouseWithDirectIds() {
+GetDisplaysUnderMouseWithDirectIds(CGPoint* out_mouse_point = nullptr) {
   ASSIGN_OR_RETURN(std::vector<CGDirectDisplayID> direct_display_ids,
-                   GetDirectDisplayIdsUnderMouse());
+                   GetDirectDisplayIdsUnderMouse(out_mouse_point));
 
   std::vector<DisplayUnderMouse> displays;
   displays.reserve(direct_display_ids.size());
@@ -87,6 +93,47 @@ GetDisplaysUnderMouseWithDirectIds() {
   }
 
   return displays;
+}
+
+std::string DescribeDisplay(CGDirectDisplayID id, CFStringRef uuid) {
+  const CGRect bounds = CGDisplayBounds(id);
+  std::string uuid_str = "<null>";
+  if (uuid != nullptr) {
+    const absl::StatusOr<std::string> maybe_uuid = StringFromCFStringRef(uuid);
+    uuid_str = maybe_uuid.ok() ? *maybe_uuid : "<invalid>";
+  }
+  return absl::StrFormat(
+      "id=%u uuid=\"%s\" builtin=%d online=%d active=%d in_mirror_set=%d "
+      "mirrors=%u bounds=(%.1f,%.1f %.1fx%.1f) pixels=%zux%zu",
+      id, uuid_str, CGDisplayIsBuiltin(id), CGDisplayIsOnline(id),
+      CGDisplayIsActive(id), CGDisplayIsInMirrorSet(id),
+      CGDisplayMirrorsDisplay(id), bounds.origin.x, bounds.origin.y,
+      bounds.size.width, bounds.size.height, CGDisplayPixelsWide(id),
+      CGDisplayPixelsHigh(id));
+}
+
+void LogOnlineDisplays() {
+  uint32_t count = 0;
+  if (CGGetOnlineDisplayList(0, nullptr, &count) != kCGErrorSuccess) {
+    VLOG(1) << "CGGetOnlineDisplayList count failed";
+    return;
+  }
+  if (count == 0) {
+    VLOG(1) << "Online displays: none";
+    return;
+  }
+  std::vector<CGDirectDisplayID> online_ids(count);
+  if (CGGetOnlineDisplayList(count, online_ids.data(), &count) !=
+      kCGErrorSuccess) {
+    VLOG(1) << "CGGetOnlineDisplayList failed";
+    return;
+  }
+  online_ids.resize(count);
+  VLOG(1) << "Online displays (" << online_ids.size() << "):";
+  for (const CGDirectDisplayID id : online_ids) {
+    auto uuid = GetDisplayUuidString(id);
+    VLOG(1) << "  * " << DescribeDisplay(id, uuid.ok() ? uuid->get() : nullptr);
+  }
 }
 
 int64_t RoundNanopositions(double val) {
@@ -124,15 +171,21 @@ double SpaceState::SwipesToProgress(int64_t nanopositions) const {
 }
 
 absl::StatusOr<SpaceState> LoadSpaceStateForActiveDisplay() {
-  auto maybe_displays = GetDisplaysUnderMouseWithDirectIds();
+  CGPoint mouse_point{};
+  auto maybe_displays = GetDisplaysUnderMouseWithDirectIds(&mouse_point);
   if (!maybe_displays.ok()) {
     return maybe_displays.status();
   }
 
-  if (VLOG_IS_ON(1)) {
-    VLOG(1) << "Displays under mouse:";
+  const bool vlog_enabled = VLOG_IS_ON(1);
+  if (vlog_enabled) {
+    LogOnlineDisplays();
+    VLOG(1) << absl::StrFormat(
+        "Cursor point=(%.1f,%.1f), displays under mouse (%zu):", mouse_point.x,
+        mouse_point.y, maybe_displays->size());
     for (const auto& display : *maybe_displays) {
-      VLOG(1) << "  * \"" << StringFromCFStringRef(display.uuid.get());
+      VLOG(1) << "  * "
+              << DescribeDisplay(display.direct_id, display.uuid.get());
     }
   }
 
@@ -147,6 +200,8 @@ absl::StatusOr<SpaceState> LoadSpaceStateForActiveDisplay() {
     return absl::InternalError("Failed to load managed display spaces.");
   }
 
+  std::optional<SpaceState> matched_state;
+
   for (CFIndex i = 0; i < CFArrayGetCount(display_info_dict.get()); i++) {
     auto display = static_cast<CFDictionaryRef>(
         CFArrayGetValueAtIndex(display_info_dict.get(), i));
@@ -155,11 +210,6 @@ absl::StatusOr<SpaceState> LoadSpaceStateForActiveDisplay() {
         CFDictionaryGetValue(display, CFSTR("Display Identifier")));
     if (!raw_display_id) {
       return absl::InternalError("Failed to get display ID");
-    }
-
-    if (VLOG_IS_ON(1)) {
-      VLOG(1) << "Checking display from dict \""
-              << StringFromCFStringRef(raw_display_id) << "\"";
     }
 
     std::optional<CGDirectDisplayID> matched_direct_display_id;
@@ -171,7 +221,7 @@ absl::StatusOr<SpaceState> LoadSpaceStateForActiveDisplay() {
       }
     }
 
-    if (!matched_direct_display_id.has_value()) {
+    if (!matched_direct_display_id.has_value() && !vlog_enabled) {
       continue;
     }
 
@@ -181,6 +231,12 @@ absl::StatusOr<SpaceState> LoadSpaceStateForActiveDisplay() {
     auto spaces_array =
         static_cast<CFArrayRef>(CFDictionaryGetValue(display, CFSTR("Spaces")));
     if (!spaces_array) {
+      if (vlog_enabled) {
+        VLOG(1) << "Managed display \"" << StringFromCFStringRef(raw_display_id)
+                << "\" matched="
+                << (matched_direct_display_id.has_value() ? "true" : "false")
+                << " active_space_id=" << active_space_id << " spaces=<null>";
+      }
       continue;
     }
 
@@ -198,6 +254,7 @@ absl::StatusOr<SpaceState> LoadSpaceStateForActiveDisplay() {
       ASSIGN_OR_RETURN(const int64_t space_type,
                        CFDictGetAs<int64_t>(space_dict, CFSTR("type")));
       space.is_desktop = space_type == kCGSSpaceUser;
+      space.type = space_type;
 
       spaces.push_back(space);
 
@@ -206,10 +263,32 @@ absl::StatusOr<SpaceState> LoadSpaceStateForActiveDisplay() {
       }
     }
 
-    if (index.has_value()) {
-      return SpaceState(*matched_direct_display_id, std::move(spaces),
-                        /*index=*/*index);
+    if (vlog_enabled) {
+      VLOG(1) << "Managed display \"" << StringFromCFStringRef(raw_display_id)
+              << "\" matched="
+              << (matched_direct_display_id.has_value() ? "true" : "false")
+              << " active_space_id=" << active_space_id
+              << " count=" << spaces.size() << " spaces=["
+              << absl::StrJoin(spaces, ", ",
+                               [](std::string* out, const Space& s) {
+                                 absl::StrAppendFormat(out, "%d(type=%d)", s.id,
+                                                       s.type);
+                               })
+              << "]";
     }
+
+    if (!matched_state.has_value() && matched_direct_display_id.has_value() &&
+        index.has_value()) {
+      matched_state.emplace(*matched_direct_display_id, std::move(spaces),
+                            /*index=*/*index);
+      if (!vlog_enabled) {
+        return *std::move(matched_state);
+      }
+    }
+  }
+
+  if (matched_state.has_value()) {
+    return *std::move(matched_state);
   }
 
   return absl::InternalError(

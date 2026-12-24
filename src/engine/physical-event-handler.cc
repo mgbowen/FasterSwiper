@@ -324,9 +324,10 @@ absl::Status PhysicalEventHandler::HandleEndGesture(
   RETURN_IF_ERROR(CheckGestureActive());
 
   CHECK(animator_->operation().options().natural_scrolling_enabled.has_value());
+  const bool natural_scrolling =
+      *animator_->operation().options().natural_scrolling_enabled;
   const double progress = NormalizePhysicalDockSwipeProgress(
-      swipe_event.direction, swipe_event.progress,
-      *animator_->operation().options().natural_scrolling_enabled);
+      swipe_event.direction, swipe_event.progress, natural_scrolling);
 
   const auto [soft_min, soft_max] = animator_->position_soft_limits();
   target_position_ = std::clamp(
@@ -338,6 +339,9 @@ absl::Status PhysicalEventHandler::HandleEndGesture(
       CalculateAnimationDuration(animator_->position(), target_position_,
                                  GetDurationForAxis(current_axis_));
 
+  VLOG(1) << "HandleEndGesture():  raw_progress=" << swipe_event.progress
+          << ", progress=" << progress
+          << ", natural_scrolling=" << natural_scrolling;
   VLOG(1) << "HandleEndGesture():  initial_position=" << initial_position_;
   VLOG(1) << "HandleEndGesture():  current_position=" << animator_->position();
   VLOG(1) << "HandleEndGesture():  target_position=" << target_position_;
