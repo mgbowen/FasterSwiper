@@ -3,6 +3,20 @@
   <channel>
     <title>FasterSwiper</title>
     <item>
+      <title>1.8.2</title>
+      <pubDate>Thu, 24 Dec 2026 03:36:57 +0000</pubDate>
+      <sparkle:version>1.8.2</sparkle:version>
+      <sparkle:shortVersionString>1.8.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <enclosure url="https://github.com/mgbowen/FasterSwiper/releases/download/v1.8.2/FasterSwiper-v1.8.2.dmg" length="4754971" type="application/octet-stream" sparkle:edSignature="VlJ3eqxTFZSYEtibemSsVKnyjhieyPfCCquDWpp99DDuLYdt212guj7KMJF29mYZIdbhJUaOXS02QOFgIGP8Cw==" />
+      <sparkle:fullReleaseNotesLink>https://github.com/mgbowen/FasterSwiper/releases/tag/v1.8.2</sparkle:fullReleaseNotesLink>
+      <description sparkle:format="markdown">Added a new pane in Settings to collect and export logs for diagnostics.
+
+
+**Full Changelog**: https://github.com/mgbowen/FasterSwiper/compare/v1.8.1...v1.8.2</description>
+    </item>
+    <item>
       <title>1.8.1</title>
       <pubDate>Sat, 05 Dec 2026 21:52:10 +0000</pubDate>
       <sparkle:version>1.8.1</sparkle:version>
