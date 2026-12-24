@@ -32,6 +32,7 @@ cc_library(
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/synchronization",
     ],
 )
@@ -93,6 +94,7 @@ cc_test(
         ":public",
         "//src:compatibility",
         "//src:proto-util",
+        "@abseil-cpp//absl/cleanup",
         "@abseil-cpp//absl/time",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

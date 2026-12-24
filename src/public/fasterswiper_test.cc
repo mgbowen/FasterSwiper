@@ -3,6 +3,10 @@
 #include "src/proto-util.h"
 #include "src/public/fasterswiper.pb.h"
 
+#include <string>
+#include <thread>
+
+#include <absl/cleanup/cleanup.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -10,6 +14,15 @@ namespace fasterswiper {
 namespace {
 
 using ::testing::Eq;
+
+std::string ReadCApiString(bool (*getter)(char*, size_t*)) {
+  size_t len = 0;
+  EXPECT_TRUE(getter(nullptr, &len));
+  std::string out(len, '\0');
+  EXPECT_TRUE(getter(out.data(), &len));
+  out.resize(len);
+  return out;
+}
 
 proto::DaemonOptions HydrateAndExtract(const proto::DaemonOptions& input) {
   std::string serialized = input.SerializeAsString();
@@ -185,6 +198,141 @@ TEST(FasterSwiperTest, PreserveExplicitFalseSyncToDisplayRefreshRate) {
   EXPECT_TRUE(output.has_sync_to_display_refresh_rate());
   EXPECT_FALSE(output.sync_to_display_refresh_rate());
   EXPECT_EQ(output.frames_per_second(), 144);
+}
+
+TEST(FasterSwiperTest, LastErrorAcrossDaemonAndOptionsCApi) {
+  // FS_LoadDefaultDaemonOptions
+  EXPECT_FALSE(FS_LoadDefaultDaemonOptions(nullptr));
+  const std::string null_options_error = ReadCApiString(FS_GetLastError);
+  EXPECT_FALSE(null_options_error.empty());
+
+  // FS_GetLastError must never modify the stored error.
+  EXPECT_FALSE(FS_GetLastError(nullptr, nullptr));
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), null_options_error);
+
+  // Too-small buffer returns false, updates *out_len, and preserves last error.
+  size_t small_err_len = 1;
+  std::string small_err_buf(small_err_len, '\0');
+  EXPECT_FALSE(FS_GetLastError(small_err_buf.data(), &small_err_len));
+  EXPECT_EQ(small_err_len, null_options_error.size());
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), null_options_error);
+
+  FS_DaemonOptions* options = nullptr;
+  ASSERT_TRUE(FS_LoadDefaultDaemonOptions(&options));
+  ASSERT_NE(options, nullptr);
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+
+  // FS_HydrateDaemonOptions
+  EXPECT_FALSE(FS_HydrateDaemonOptions(nullptr));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  ASSERT_TRUE(FS_HydrateDaemonOptions(options));
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+
+  // FS_LoadDaemonOptionsFromBinaryProto
+  EXPECT_FALSE(FS_LoadDaemonOptionsFromBinaryProto(nullptr, 0, nullptr));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  FS_DaemonOptions* loaded = nullptr;
+  EXPECT_FALSE(FS_LoadDaemonOptionsFromBinaryProto(nullptr, 4, &loaded));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+  EXPECT_EQ(loaded, nullptr);
+
+  const std::string invalid_proto = "\xff\xff\xff";
+  EXPECT_FALSE(FS_LoadDaemonOptionsFromBinaryProto(
+      invalid_proto.data(), invalid_proto.size(), &loaded));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+  EXPECT_EQ(loaded, nullptr);
+
+  FS_DaemonOptions* empty_options = nullptr;
+  ASSERT_TRUE(FS_LoadDaemonOptionsFromBinaryProto(nullptr, 0, &empty_options));
+  ASSERT_NE(empty_options, nullptr);
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+  ASSERT_TRUE(FS_DestroyDaemonOptions(empty_options));
+
+  // FS_SaveDaemonOptionsToBinaryProto
+  size_t out_len = 0;
+  EXPECT_FALSE(FS_SaveDaemonOptionsToBinaryProto(nullptr, nullptr, &out_len));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  EXPECT_FALSE(FS_SaveDaemonOptionsToBinaryProto(options, nullptr, nullptr));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  ASSERT_TRUE(FS_SaveDaemonOptionsToBinaryProto(options, nullptr, &out_len));
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+  ASSERT_GT(out_len, 1U);
+
+  size_t small_len = 1;
+  std::string small_buf(small_len, '\0');
+  EXPECT_FALSE(
+      FS_SaveDaemonOptionsToBinaryProto(options, small_buf.data(), &small_len));
+  EXPECT_EQ(small_len, out_len);
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  std::string full_buf(out_len, '\0');
+  ASSERT_TRUE(
+      FS_SaveDaemonOptionsToBinaryProto(options, full_buf.data(), &out_len));
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+
+  // FS_Create, FS_Destroy, FS_Start, FS_Stop
+  EXPECT_EQ(FS_Create(nullptr), nullptr);
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  EXPECT_FALSE(FS_Destroy(nullptr));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  EXPECT_FALSE(FS_Start(nullptr));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  EXPECT_FALSE(FS_Stop(nullptr));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  // Non-fallible functions must not clear the last error.
+  const std::string saved_error = ReadCApiString(FS_GetLastError);
+  FS_VersionInfo version_info{};
+  FS_GetVersionInfo(&version_info);
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), saved_error);
+
+  // FS_DestroyDaemonOptions
+  EXPECT_FALSE(FS_DestroyDaemonOptions(nullptr));
+  EXPECT_FALSE(ReadCApiString(FS_GetLastError).empty());
+
+  ASSERT_TRUE(FS_DestroyDaemonOptions(options));
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), "");
+}
+
+TEST(FasterSwiperTest, LastErrorIsThreadLocal) {
+  EXPECT_FALSE(FS_Destroy(nullptr));
+  const std::string main_error = ReadCApiString(FS_GetLastError);
+  EXPECT_FALSE(main_error.empty());
+
+  std::string worker_initial;
+  std::string worker_error;
+  std::thread worker([&] {
+    worker_initial = ReadCApiString(FS_GetLastError);
+    EXPECT_FALSE(FS_Start(nullptr));
+    worker_error = ReadCApiString(FS_GetLastError);
+  });
+  worker.join();
+
+  EXPECT_EQ(worker_initial, "");
+  EXPECT_FALSE(worker_error.empty());
+  EXPECT_EQ(ReadCApiString(FS_GetLastError), main_error);
+}
+
+TEST(FasterSwiperTest, SizeQueryAcceptsUninitializedLength) {
+  FS_DaemonOptions* options = nullptr;
+  ASSERT_TRUE(FS_LoadDefaultDaemonOptions(&options));
+  ASSERT_NE(options, nullptr);
+  const absl::Cleanup destroy_options = [&] {
+    FS_DestroyDaemonOptions(options);
+  };
+
+  // NOLINTNEXTLINE(cppcoreguidelines-init-variables)
+  size_t uninit_proto_len;
+  ASSERT_TRUE(
+      FS_SaveDaemonOptionsToBinaryProto(options, nullptr, &uninit_proto_len));
+  EXPECT_GT(uninit_proto_len, 0U);
 }
 
 }  // namespace

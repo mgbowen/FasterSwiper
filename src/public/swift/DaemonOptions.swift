@@ -4,10 +4,27 @@ import Foundation
 
 public typealias DaemonOptions = Fasterswiper_Proto_DaemonOptions
 
-enum DaemonOptionsError: Error {
-    case loadFailed
+enum DaemonOptionsError: LocalizedError {
+    case loadFailed(String)
+    case saveFailed(String)
     case noOwnedPointer
-    case hydrateFailed
+    case hydrateFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .loadFailed(let message):
+            return message.isEmpty
+                ? "Failed to load DaemonOptions." : message
+        case .saveFailed(let message):
+            return message.isEmpty
+                ? "Failed to save DaemonOptions." : message
+        case .noOwnedPointer:
+            return "DaemonOptions does not own a native pointer."
+        case .hydrateFailed(let message):
+            return message.isEmpty
+                ? "Failed to hydrate DaemonOptions." : message
+        }
+    }
 }
 
 extension DaemonOptions {
@@ -16,7 +33,12 @@ extension DaemonOptions {
         guard FS_LoadDefaultDaemonOptions(&opaquePtr),
             let unwrappedOpaquePtr = opaquePtr
         else {
-            preconditionFailure("Failed to load default DaemonOptions")
+            let message = fsLastErrorMessage()
+            preconditionFailure(
+                message.isEmpty
+                    ? "Failed to load default DaemonOptions"
+                    : "Failed to load default DaemonOptions: \(message)"
+            )
         }
 
         let wrapper = OpaqueDaemonOptions(borrowing: unwrappedOpaquePtr)
@@ -39,25 +61,12 @@ public func hydrateDaemonOptions(from serializedData: Data?) throws
 }
 
 private func getDaemonOptions(from ptr: OpaquePointer) throws -> DaemonOptions {
-    var dataSize: Int = 0
-
-    // Get the size of the binary proto first.
-    FS_SaveDaemonOptionsToBinaryProto(ptr, nil, &dataSize)
-
-    var saveSuccessful: Bool = false
-    var optionsBinaryProto = Data(count: dataSize)
-    optionsBinaryProto.withUnsafeMutableBytes {
-        guard let baseAddress = $0.baseAddress else { return }
-        var mutableLength = $0.count
-        saveSuccessful = FS_SaveDaemonOptionsToBinaryProto(
-            ptr,
-            baseAddress.assumingMemoryBound(to: Int8.self),
-            &mutableLength
-        )
-    }
-
-    guard saveSuccessful else {
-        throw DaemonOptionsError.loadFailed
+    guard
+        let optionsBinaryProto = readFSDataBuffer({ buffer, length in
+            FS_SaveDaemonOptionsToBinaryProto(ptr, buffer, length)
+        })
+    else {
+        throw DaemonOptionsError.saveFailed(fsLastErrorMessage())
     }
 
     return try DaemonOptions(serializedBytes: optionsBinaryProto)
@@ -69,18 +78,26 @@ class OpaqueDaemonOptions {
     init(serializedData: Data) throws {
         var maybePtr: OpaquePointer? = nil
 
-        var loadSucceeded = false
-        serializedData.withUnsafeBytes {
-            guard let baseAddress = $0.baseAddress else { return }
+        let loadSucceeded: Bool
+        if serializedData.isEmpty {
             loadSucceeded = FS_LoadDaemonOptionsFromBinaryProto(
-                baseAddress.assumingMemoryBound(to: Int8.self),
-                Int($0.count),
+                nil,
+                0,
                 &maybePtr
             )
+        } else {
+            loadSucceeded = serializedData.withUnsafeBytes {
+                guard let baseAddress = $0.baseAddress else { return false }
+                return FS_LoadDaemonOptionsFromBinaryProto(
+                    baseAddress.assumingMemoryBound(to: Int8.self),
+                    Int($0.count),
+                    &maybePtr
+                )
+            }
         }
 
         guard loadSucceeded, let unwrappedPtr = maybePtr else {
-            throw DaemonOptionsError.loadFailed
+            throw DaemonOptionsError.loadFailed(fsLastErrorMessage())
         }
 
         self.ptr = unwrappedPtr
@@ -116,7 +133,7 @@ class OpaqueDaemonOptions {
 
     func hydrate() throws {
         guard FS_HydrateDaemonOptions(try get()) else {
-            throw DaemonOptionsError.hydrateFailed
+            throw DaemonOptionsError.hydrateFailed(fsLastErrorMessage())
         }
     }
 }

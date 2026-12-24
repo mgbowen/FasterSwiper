@@ -6,6 +6,7 @@ swift_library(
     name = "swift",
     srcs = [
         "BezierCurve.swift",
+        "CApiHelpers.swift",
         "Daemon.swift",
         "DaemonOptions.swift",
         "SapoPermissions.swift",

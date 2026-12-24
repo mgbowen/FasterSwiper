@@ -143,7 +143,7 @@ final class DaemonManagerTests: XCTestCase {
         XCTAssertTrue(monitor.isMonitoring)
 
         // Enter .genericError
-        daemon.startError = DaemonError.genericError
+        daemon.startError = DaemonError.genericError("test error")
         manager.start()
         XCTAssertEqual(manager.status, .genericError)
         XCTAssertTrue(monitor.isMonitoring)
@@ -377,7 +377,7 @@ final class DaemonManagerTests: XCTestCase {
         let darwin = FakeDarwinNotificationRegistrar()
         let daemon = MockDaemon()
         var currentPermission: SapoPermissionStatus = .granted
-        daemon.startError = DaemonError.genericError
+        daemon.startError = DaemonError.genericError("test error")
 
         let monitor = PermissionsMonitor(
             notificationCenter: center,
@@ -412,7 +412,7 @@ final class DaemonManagerTests: XCTestCase {
         let darwin = FakeDarwinNotificationRegistrar()
         let daemon = MockDaemon()
         var currentPermission: SapoPermissionStatus = .granted
-        daemon.startError = DaemonError.genericError
+        daemon.startError = DaemonError.genericError("test error")
 
         let monitor = PermissionsMonitor(
             notificationCenter: center,

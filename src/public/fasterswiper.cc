@@ -11,7 +11,6 @@
 #include "src/version.h"
 
 #include <cstring>
-#include <iostream>
 
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -26,6 +25,8 @@
 #include <absl/status/status.h>
 #include <absl/status/status_macros.h>
 #include <absl/status/statusor.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/string_view.h>
 
 namespace {
 
@@ -58,6 +59,44 @@ proto::DaemonOptions GetDefaultDaemonOptions() {
   options.set_enable_vertical_spring_compensation(true);
   options.set_sync_to_display_refresh_rate(true);
   return options;
+}
+
+std::string& LastError() {
+  thread_local std::string last_error;
+  return last_error;
+}
+
+bool CopyBytesToBuffer(absl::string_view src, char* out_data, size_t* out_len) {
+  if (out_len == nullptr) {
+    return false;
+  }
+  if (out_data != nullptr) {
+    if (*out_len < src.size()) {
+      *out_len = src.size();
+      return false;
+    }
+    if (!src.empty()) {
+      // NOLINTNEXTLINE(bugprone-not-null-terminated-result)
+      std::memcpy(out_data, src.data(), src.size());
+    }
+  }
+  *out_len = src.size();
+  return true;
+}
+
+bool CopyBytesToBufferWithError(absl::string_view src, char* out_data,
+                                size_t* out_len) {
+  if (out_len == nullptr) {
+    LastError() = "out_len must not be null";
+    return false;
+  }
+  const size_t provided_len = out_data != nullptr ? *out_len : 0;
+  if (!CopyBytesToBuffer(src, out_data, out_len)) {
+    LastError() = absl::StrCat("Output buffer too small: need ", src.size(),
+                               " bytes, got ", provided_len);
+    return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -99,7 +138,9 @@ struct FS_DaemonOptions {
 };
 
 bool FS_LoadDefaultDaemonOptions(FS_DaemonOptions** out_daemon_options) {
+  LastError().clear();
   if (out_daemon_options == nullptr) {
+    LastError() = "out_daemon_options must not be null";
     return false;
   }
 
@@ -110,6 +151,12 @@ bool FS_LoadDefaultDaemonOptions(FS_DaemonOptions** out_daemon_options) {
 }
 
 bool FS_HydrateDaemonOptions(FS_DaemonOptions* daemon_options) {
+  LastError().clear();
+  if (daemon_options == nullptr) {
+    LastError() = "daemon_options must not be null";
+    return false;
+  }
+
   proto::DaemonOptions default_options = GetDefaultDaemonOptions();
 
   // 1. Migrate legacy fields if present.
@@ -216,51 +263,68 @@ bool FS_HydrateDaemonOptions(FS_DaemonOptions* daemon_options) {
 }
 
 bool FS_LoadDaemonOptionsFromBinaryProto(
-    const char* data, size_t len, FS_DaemonOptions** out_daemon_options_ptr) {
-  auto binary_proto_data = absl::string_view(data, len);
-  auto options = std::make_unique<FS_DaemonOptions>();
-  if (!options->options.ParseFromString(binary_proto_data)) {
-    LOG(ERROR) << "proto::DaemonOptions.ParseFromString() failed";
+    const char* data, size_t len, FS_DaemonOptions** out_daemon_options) {
+  LastError().clear();
+  if (out_daemon_options == nullptr) {
+    LastError() = "out_daemon_options must not be null";
+    return false;
+  }
+  if (data == nullptr && len > 0) {
+    LastError() = "data must not be null when len is non-zero";
     return false;
   }
 
-  *out_daemon_options_ptr = options.release();
+  const absl::string_view binary_proto_data =
+      len == 0 ? absl::string_view() : absl::string_view(data, len);
+  auto options = std::make_unique<FS_DaemonOptions>();
+  if (!options->options.ParseFromString(binary_proto_data)) {
+    LastError() = "Failed to parse DaemonOptions from binary proto";
+    LOG(ERROR) << LastError();
+    return false;
+  }
+
+  *out_daemon_options = options.release();
   return true;
 }
 
 bool FS_SaveDaemonOptionsToBinaryProto(const FS_DaemonOptions* daemon_options,
                                        char* out_data, size_t* out_len) {
+  LastError().clear();
   if (daemon_options == nullptr) {
+    LastError() = "daemon_options must not be null";
     return false;
   }
 
   if (out_len == nullptr) {
+    LastError() = "out_len must not be null";
     return false;
   }
 
-  std::string binary_proto = daemon_options->options.SerializeAsString();
-
-  if (out_data != nullptr) {
-    if (*out_len < binary_proto.size()) {
-      return false;
-    }
-
-    // NOLINTNEXTLINE(bugprone-not-null-terminated-result)
-    std::memcpy(out_data, binary_proto.data(), binary_proto.size());
+  std::string binary_proto;
+  if (!daemon_options->options.SerializeToString(&binary_proto)) {
+    LastError() = "Failed to serialize DaemonOptions to binary proto";
+    return false;
   }
 
-  *out_len = binary_proto.size();
-  return true;
+  return CopyBytesToBufferWithError(binary_proto, out_data, out_len);
 }
 
 FS_Daemon* FS_Create(FS_DaemonOptions* options) {
+  LastError().clear();
+  if (options == nullptr) {
+    LastError() = "options must not be null";
+    return nullptr;
+  }
+
   absl::StatusOr<std::shared_ptr<PhysicalEventHandler>>
       maybe_physical_event_handler =
           PhysicalEventHandler::Create(options->options);
 
   if (!maybe_physical_event_handler.ok()) {
-    std::cerr << "Failed to create PhysicalEventHandler: "
-              << maybe_physical_event_handler.status();
+    LastError() =
+        absl::StrCat("Failed to create PhysicalEventHandler: ",
+                     maybe_physical_event_handler.status().ToString());
+    LOG(ERROR) << LastError();
     return nullptr;
   }
 
@@ -292,15 +356,21 @@ FS_Daemon* FS_Create(FS_DaemonOptions* options) {
       kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
       event_types, std::move(callback));
   if (!maybe_tap_manager.ok()) {
-    std::cerr << "Failed to create EventTapManager: "
-              << maybe_tap_manager.status() << "\n";
+    LastError() = absl::StrCat("Failed to create EventTapManager: ",
+                               maybe_tap_manager.status().ToString());
+    LOG(ERROR) << LastError();
     return nullptr;
   }
 
   std::unique_ptr<EventTapManager> tap_manager = std::move(*maybe_tap_manager);
 
-  CFUniquePtr<CFRunLoopSourceRef> run_loop_source =
-      WrapCFUnique(CFMachPortCreateRunLoopSource(NULL, tap_manager->get(), 0));
+  CFUniquePtr<CFRunLoopSourceRef> run_loop_source = WrapCFUnique(
+      CFMachPortCreateRunLoopSource(nullptr, tap_manager->get(), 0));
+  if (!run_loop_source) {
+    LastError() = "Failed to create CFRunLoopSource for event tap";
+    LOG(ERROR) << LastError();
+    return nullptr;
+  }
 
   return new FS_Daemon{
       .options = absl::WrapUnique(options),
@@ -311,7 +381,9 @@ FS_Daemon* FS_Create(FS_DaemonOptions* options) {
 }
 
 bool FS_Destroy(FS_Daemon* state) {
+  LastError().clear();
   if (state == nullptr) {
+    LastError() = "state must not be null";
     return false;
   }
 
@@ -320,7 +392,9 @@ bool FS_Destroy(FS_Daemon* state) {
 }
 
 bool FS_DestroyDaemonOptions(FS_DaemonOptions* options) {
+  LastError().clear();
   if (options == nullptr) {
+    LastError() = "options must not be null";
     return false;
   }
 
@@ -329,15 +403,18 @@ bool FS_DestroyDaemonOptions(FS_DaemonOptions* options) {
 }
 
 bool FS_Start(FS_Daemon* state) {
+  LastError().clear();
   if (state == nullptr) {
-    std::cerr << "StartFasterSwiper called with null state\n";
+    LastError() = "state must not be null";
+    LOG(ERROR) << "FS_Start: " << LastError();
     return false;
   }
 
   absl::MutexLock lock(state->mutex);
 
   if (state->is_running) {
-    std::cerr << "StartFasterSwiper called with already running state\n";
+    LastError() = "Daemon is already running";
+    LOG(ERROR) << "FS_Start: " << LastError();
     return false;
   }
 
@@ -350,8 +427,10 @@ bool FS_Start(FS_Daemon* state) {
 }
 
 bool FS_Stop(FS_Daemon* state) {
+  LastError().clear();
   if (state == nullptr) {
-    std::cerr << "StopFasterSwiper called with null state\n";
+    LastError() = "state must not be null";
+    LOG(ERROR) << "FS_Stop: " << LastError();
     return false;
   }
 
@@ -378,5 +457,9 @@ void FS_GetVersionInfo(FS_VersionInfo* info) {
       fasterswiper::kVersion ? fasterswiper::kVersion->data() : nullptr;
   info->git_hash = fasterswiper::kGitCommitHash.data();
   info->is_dirty = fasterswiper::kGitIsDirty;
+}
+
+bool FS_GetLastError(char* out_error, size_t* out_len) {
+  return CopyBytesToBuffer(LastError(), out_error, out_len);
 }
 }

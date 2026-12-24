@@ -2,12 +2,25 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 void FS_Init(int argc, char** argv);
+
+// Copies the calling thread's last error message (not NUL-terminated) into
+// out_error. Call with out_error == NULL to query the required length in
+// *out_len, then again with a buffer of at least *out_len bytes. If out_error
+// is too small, updates *out_len to the required length and returns false.
+//
+// All fallible FS_* functions (those returning bool or a pointer, except
+// FS_GetLastError itself) clear the calling thread's last error on entry and
+// populate it on failure. FS_GetLastError never modifies the last error.
+// Non-fallible functions (FS_Init, FS_GetVersionInfo) do not modify the last
+// error.
+bool FS_GetLastError(char* out_error, size_t* out_len);
 
 typedef struct FS_DaemonOptions FS_DaemonOptions;
 
@@ -18,6 +31,9 @@ bool FS_HydrateDaemonOptions(FS_DaemonOptions* daemon_options);
 bool FS_LoadDaemonOptionsFromBinaryProto(const char* data, size_t len,
                                          FS_DaemonOptions** out_daemon_options);
 
+// Serializes daemon_options into out_data using the same two-call sizing
+// protocol as FS_GetLastError (updating *out_len to the required length and
+// returning false if out_data is too small).
 bool FS_SaveDaemonOptionsToBinaryProto(const FS_DaemonOptions* daemon_options,
                                        char* out_data, size_t* out_len);
 

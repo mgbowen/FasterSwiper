@@ -6,10 +6,21 @@ import Foundation
 import Observation
 import SwiftProtobuf
 
-public enum DaemonError: Error, Equatable, Sendable {
-    case genericError
+public enum DaemonError: LocalizedError, Equatable, Sendable {
+    case genericError(String)
     case sapoPermissionDenied
     case sapoPermissionPerAppOnly
+
+    public var errorDescription: String? {
+        switch self {
+        case .genericError(let message):
+            return message.isEmpty ? "Failed to start FasterSwiper." : message
+        case .sapoPermissionDenied:
+            return "Required permissions denied."
+        case .sapoPermissionPerAppOnly:
+            return "Full System & App Protection Override required."
+        }
+    }
 }
 
 public protocol DaemonProtocol: AnyObject, Observable {
@@ -56,22 +67,29 @@ public class Daemon: DaemonProtocol {
             SapoPermissions.currentStatus(prompt: true)
         )
 
-        guard
-            let pendingState = FS_Create(
-                try OpaqueDaemonOptions(
-                    serializedData: options.serializedData()
-                ).release()
-            )
-        else {
+        let opaqueOptions = try OpaqueDaemonOptions(
+            serializedData: options.serializedData()
+        )
+        let (createdState, createError): (OpaquePointer?, String) =
+            try withExtendedLifetime(opaqueOptions) {
+                if let state = FS_Create(try opaqueOptions.get()) {
+                    _ = try opaqueOptions.release()
+                    return (state, "")
+                }
+                return (nil, fsLastErrorMessage())
+            }
+
+        guard let pendingState = createdState else {
             try ensureSapoPermissions(
                 SapoPermissions.currentStatus(prompt: false)
             )
-            throw DaemonError.genericError
+            throw DaemonError.genericError(createError)
         }
 
         guard FS_Start(pendingState) else {
+            let startError = fsLastErrorMessage()
             FS_Destroy(pendingState)
-            throw DaemonError.genericError
+            throw DaemonError.genericError(startError)
         }
 
         state = pendingState
