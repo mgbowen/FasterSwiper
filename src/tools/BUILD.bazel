@@ -167,6 +167,7 @@ cc_grpc_library(
     name = "stream_events_cc_grpc",
     srcs = [":stream_events_proto"],
     grpc_only = True,
+    tags = ["manual"],
     deps = [
         ":stream_events_cc_proto",
         "@grpc//:grpc++",
@@ -176,6 +177,7 @@ cc_grpc_library(
 cc_binary(
     name = "stream-events-client",
     srcs = ["stream-events-client.cc"],
+    tags = ["manual"],
     deps = [
         ":stream_events_cc_grpc",
         "//src:ApplicationServices",
@@ -197,6 +199,7 @@ cc_binary(
 cc_binary(
     name = "stream-events-server",
     srcs = ["stream-events-server.cc"],
+    tags = ["manual"],
     deps = [
         ":stream_events_cc_grpc",
         "//src:ApplicationServices",
