@@ -6,15 +6,20 @@ swift_library(
     name = "swift",
     srcs = [
         "BezierCurve.swift",
-        "CApiHelpers.swift",
+        "CppHelpers.swift",
         "Daemon.swift",
         "DaemonOptions.swift",
         "Logging.swift",
         "SapoPermissions.swift",
     ],
+    c_copts = ["-fno-exceptions"],
+    features = ["swift.enable_cpp23_interop"],
     module_name = "FasterSwiper_Daemon",
     deps = [
+        "//src:logging-config",
+        "//src:version",
         "//src/public",
         "//src/public:fasterswiper_swift_proto",
+        "//src/public:swift-interop",
     ],
 )

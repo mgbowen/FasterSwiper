@@ -1,26 +1,24 @@
 import FasterSwiper_Log
 
-@_cdecl("fs_swift_log_test_emit_severities")
-public func fsSwiftLogTestEmitSeverities() {
+public func emitSeverities() {
     Log.info("swift info message")
     Log.warning("swift warning message")
     Log.error("swift error message")
 }
 
-@_cdecl("fs_swift_log_test_vlog")
-public func fsSwiftLogTestVlog(_ level: Int32, _ evalCount: UnsafeMutablePointer<Int32>) {
+public func vlog(_ level: Int32) -> Int32 {
+    var evalCount: Int32 = 0
     Log.vlog(level, {
-        evalCount.pointee += 1
+        evalCount += 1
         return "swift vlog level \(level)"
     }())
+    return evalCount
 }
 
-@_cdecl("fs_swift_log_test_vlog_is_on")
-public func fsSwiftLogTestVlogIsOn(_ level: Int32) -> Bool {
+public func vlogIsOn(_ level: Int32) -> Bool {
     return Log.vlogIsOn(level)
 }
 
-@_cdecl("fs_swift_log_test_fatal")
-public func fsSwiftLogTestFatal() {
+public func emitFatal() {
     Log.fatal("swift fatal message")
 }

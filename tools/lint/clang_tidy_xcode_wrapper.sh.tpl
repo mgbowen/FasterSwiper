@@ -101,4 +101,10 @@ for arg in "$@"; do
   esac
 done
 
-"$clang_tidy" "${args[@]}"
+swift_include_dir="${DEVELOPER_DIR}/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift"
+extra_args=()
+if [[ -d "$swift_include_dir" ]]; then
+  extra_args+=("--extra-arg-before=-isystem${swift_include_dir}")
+fi
+
+"$clang_tidy" "${extra_args[@]}" "${args[@]}"

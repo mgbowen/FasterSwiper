@@ -1,25 +1,16 @@
-import FasterSwiper_CApi
+import CxxStdlib
+import FasterSwiper_Cpp
 import FasterSwiper_Proto
+import FasterSwiper_SwiftInterop
 import Foundation
 
 public typealias DaemonOptions = Fasterswiper_Proto_DaemonOptions
 
 enum DaemonOptionsError: LocalizedError {
-    case loadFailed(String)
-    case saveFailed(String)
-    case noOwnedPointer
     case hydrateFailed(String)
 
     var errorDescription: String? {
         switch self {
-        case .loadFailed(let message):
-            return message.isEmpty
-                ? "Failed to load DaemonOptions." : message
-        case .saveFailed(let message):
-            return message.isEmpty
-                ? "Failed to save DaemonOptions." : message
-        case .noOwnedPointer:
-            return "DaemonOptions does not own a native pointer."
         case .hydrateFailed(let message):
             return message.isEmpty
                 ? "Failed to hydrate DaemonOptions." : message
@@ -29,20 +20,8 @@ enum DaemonOptionsError: LocalizedError {
 
 extension DaemonOptions {
     public static let `default`: DaemonOptions = {
-        var opaquePtr: OpaquePointer? = nil
-        guard FS_LoadDefaultDaemonOptions(&opaquePtr),
-            let unwrappedOpaquePtr = opaquePtr
-        else {
-            let message = fsLastErrorMessage()
-            preconditionFailure(
-                message.isEmpty
-                    ? "Failed to load default DaemonOptions"
-                    : "Failed to load default DaemonOptions: \(message)"
-            )
-        }
-
-        let wrapper = OpaqueDaemonOptions(borrowing: unwrappedOpaquePtr)
-        return try! wrapper.toDaemonOptions()
+        let bytes = dataFromCppString(fasterswiper.DefaultDaemonOptionsProto())
+        return try! DaemonOptions(serializedBytes: bytes)
     }()
 }
 
@@ -53,87 +32,15 @@ public func hydrateDaemonOptions(from serializedData: Data?) throws
         return .default
     }
 
-    let opaqueDaemonOptions = try OpaqueDaemonOptions(
-        serializedData: serializedData
-    )
-    try opaqueDaemonOptions.hydrate()
-    return try opaqueDaemonOptions.toDaemonOptions()
-}
-
-private func getDaemonOptions(from ptr: OpaquePointer) throws -> DaemonOptions {
-    guard
-        let optionsBinaryProto = readFSDataBuffer({ buffer, length in
-            FS_SaveDaemonOptionsToBinaryProto(ptr, buffer, length)
-        })
-    else {
-        throw DaemonOptionsError.saveFailed(fsLastErrorMessage())
+    let result = withCppStringView(serializedData) { sv in
+        fasterswiper.HydrateDaemonOptionsProto(sv)
+    }
+    guard result.ok() else {
+        throw DaemonOptionsError.hydrateFailed(
+            String(fasterswiper.GetStatus(result).message())
+        )
     }
 
-    return try DaemonOptions(serializedBytes: optionsBinaryProto)
-}
-
-class OpaqueDaemonOptions {
-    private var ptr: OpaquePointer?
-
-    init(serializedData: Data) throws {
-        var maybePtr: OpaquePointer? = nil
-
-        let loadSucceeded: Bool
-        if serializedData.isEmpty {
-            loadSucceeded = FS_LoadDaemonOptionsFromBinaryProto(
-                nil,
-                0,
-                &maybePtr
-            )
-        } else {
-            loadSucceeded = serializedData.withUnsafeBytes {
-                guard let baseAddress = $0.baseAddress else { return false }
-                return FS_LoadDaemonOptionsFromBinaryProto(
-                    baseAddress.assumingMemoryBound(to: Int8.self),
-                    Int($0.count),
-                    &maybePtr
-                )
-            }
-        }
-
-        guard loadSucceeded, let unwrappedPtr = maybePtr else {
-            throw DaemonOptionsError.loadFailed(fsLastErrorMessage())
-        }
-
-        self.ptr = unwrappedPtr
-    }
-
-    init(borrowing ptr: OpaquePointer) {
-        self.ptr = ptr
-    }
-
-    deinit {
-        if ptr != nil {
-            FS_DestroyDaemonOptions(ptr)
-        }
-    }
-
-    func get() throws -> OpaquePointer {
-        guard let unwrappedPtr = ptr else {
-            throw DaemonOptionsError.noOwnedPointer
-        }
-
-        return unwrappedPtr
-    }
-
-    func release() throws -> OpaquePointer {
-        let releasedPtr = try get()
-        ptr = nil
-        return releasedPtr
-    }
-
-    func toDaemonOptions() throws -> DaemonOptions {
-        return try getDaemonOptions(from: try get())
-    }
-
-    func hydrate() throws {
-        guard FS_HydrateDaemonOptions(try get()) else {
-            throw DaemonOptionsError.hydrateFailed(fsLastErrorMessage())
-        }
-    }
+    let hydratedBytes = dataFromCppString(result.value().pointee)
+    return try DaemonOptions(serializedBytes: hydratedBytes)
 }

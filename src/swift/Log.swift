@@ -1,5 +1,5 @@
-import FasterSwiper_LogC
-import FasterSwiper_LogProto
+import CxxStdlib
+import FasterSwiper_LogBridge
 
 /// Abseil-backed logging facade for Swift code.
 ///
@@ -7,11 +7,9 @@ import FasterSwiper_LogProto
 /// `LOG(...)` and `VLOG(...)`, and honor `--v` / `--vmodule` flags (matching
 /// Swift filenames without the `.swift` suffix, e.g. `--vmodule=DisplayLinkTimer=1`).
 public enum Log {
-    private typealias Severity = Fasterswiper_Swift_LogSeverity
-
     /// Returns whether verbose logging is enabled at `level` for `file`.
     ///
-    /// Note: `FS_VLogIsOn` acquires an internal Abseil mutex on every call, so
+    /// Note: `VLogIsOn` acquires an internal Abseil mutex on every call, so
     /// callers should avoid `Log.vlogIsOn` and `Log.vlog` in tight per-event
     /// loops.
     public static func vlogIsOn(
@@ -19,13 +17,18 @@ public enum Log {
         file: StaticString = #filePath
     ) -> Bool {
         file.withUTF8Buffer { fileBuf in
-            FS_VLogIsOn(level, fileBuf.baseAddress, fileBuf.count)
+            let filePtr = UnsafeRawPointer(fileBuf.baseAddress)?
+                .assumingMemoryBound(to: CChar.self)
+            return fasterswiper.swift_log.VLogIsOn(
+                level,
+                std.string_view(filePtr, fileBuf.count)
+            )
         }
     }
 
     /// Emits a verbose log message when `level` is enabled for `file`.
     ///
-    /// Note: Checks verbosity via `FS_VLogIsOn`, which acquires an internal
+    /// Note: Checks verbosity via `VLogIsOn`, which acquires an internal
     /// Abseil mutex per call; avoid calling `Log.vlog` in tight per-event loops.
     public static func vlog(
         _ level: Int32,
@@ -104,7 +107,7 @@ public enum Log {
     }
 
     private static func emit(
-        severity: Severity,
+        severity: fasterswiper.swift_log.LogSeverity,
         verbosity: Int32,
         message: String,
         file: StaticString,
@@ -113,14 +116,16 @@ public enum Log {
         var mutableMessage = message
         file.withUTF8Buffer { fileBuf in
             mutableMessage.withUTF8 { msgBuf in
-                FS_LogMessage(
-                    Int32(severity.rawValue),
+                let filePtr = UnsafeRawPointer(fileBuf.baseAddress)?
+                    .assumingMemoryBound(to: CChar.self)
+                let msgPtr = UnsafeRawPointer(msgBuf.baseAddress)?
+                    .assumingMemoryBound(to: CChar.self)
+                fasterswiper.swift_log.LogMessage(
+                    severity,
                     verbosity,
-                    fileBuf.baseAddress,
-                    fileBuf.count,
+                    std.string_view(filePtr, fileBuf.count),
                     line,
-                    msgBuf.baseAddress,
-                    msgBuf.count
+                    std.string_view(msgPtr, msgBuf.count)
                 )
             }
         }

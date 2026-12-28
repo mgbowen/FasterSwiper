@@ -1,13 +1,8 @@
 import AppKit
+import FasterSwiper_DisplayLinkCallbacks
 import FasterSwiper_Log
-import FasterSwiper_RpcStatusProto
 import Foundation
 import QuartzCore
-
-public typealias DisplayLinkTickCallback =
-    @convention(c) (UnsafeMutableRawPointer?, Int64) -> Bool
-public typealias DisplayLinkStoppedCallback =
-    @convention(c) (UnsafeMutableRawPointer?, Bool) -> Void
 
 private let kWatchdogGraceSeconds: Double = 0.500
 private let kWatchdogCompletionTailNs: Int64 = 250_000_000
@@ -76,9 +71,7 @@ private final class DisplayLinkTarget: NSObject {
 private final class DisplayLinkSession: @unchecked Sendable {
     private let durationNs: Int64
     private let fireImmediately: Bool
-    private let onTick: DisplayLinkTickCallback
-    private let onStopped: DisplayLinkStoppedCallback
-    private let callbackCtx: UnsafeMutableRawPointer?
+    private let callbacks: fasterswiper.DisplayLinkCallbacks
     private let maxFps: Float
     private let screenName: String
 
@@ -117,9 +110,7 @@ private final class DisplayLinkSession: @unchecked Sendable {
         displayID: CGDirectDisplayID,
         durationNs: Int64,
         fireImmediately: Bool,
-        onTick: DisplayLinkTickCallback,
-        onStopped: DisplayLinkStoppedCallback,
-        callbackCtx: UnsafeMutableRawPointer?
+        callbacks: fasterswiper.DisplayLinkCallbacks
     ) {
         guard let screen = Self.resolveScreen(displayID: displayID) else {
             return nil
@@ -127,9 +118,7 @@ private final class DisplayLinkSession: @unchecked Sendable {
 
         self.durationNs = durationNs
         self.fireImmediately = fireImmediately
-        self.onTick = onTick
-        self.onStopped = onStopped
-        self.callbackCtx = callbackCtx
+        self.callbacks = callbacks
         self.maxFps =
             screen.maximumFramesPerSecond > 0
             ? Float(screen.maximumFramesPerSecond)
@@ -270,7 +259,7 @@ private final class DisplayLinkSession: @unchecked Sendable {
         if fireImmediately || durationNs <= 0 {
             tickCount += 1
             lastTickWall = startMediaTime
-            if !onTick(callbackCtx, 0) {
+            if !callbacks.CallTick(0) {
                 _ = claimStop(finished: true)
                 finishOnWorkerThread()
                 return
@@ -316,7 +305,7 @@ private final class DisplayLinkSession: @unchecked Sendable {
         tickCount += 1
 
         let elapsedNs = Int64((max(0, link.timestamp - startMediaTime) * 1e9).rounded())
-        if !onTick(callbackCtx, elapsedNs) {
+        if !callbacks.CallTick(elapsedNs) {
             _ = claimStop(finished: true)
             finishOnWorkerThread()
         }
@@ -340,7 +329,7 @@ private final class DisplayLinkSession: @unchecked Sendable {
             "CADisplayLink watchdog fired for screen \"\(self.screenName)\" after \(self.tickCount) ticks; forcing completion."
         )
         tickCount += 1
-        _ = onTick(callbackCtx, completionNs)
+        _ = callbacks.CallTick(completionNs)
         _ = claimStop(finished: true)
         finishOnWorkerThread()
     }
@@ -363,7 +352,7 @@ private final class DisplayLinkSession: @unchecked Sendable {
         stopLock.unlock()
 
         let totalMs = startMediaTime > 0 ? (CACurrentMediaTime() - startMediaTime) * 1000.0 : 0.0
-        onStopped(callbackCtx, didFinish)
+        callbacks.CallStopped(didFinish)
 
         if let activity {
             ProcessInfo.processInfo.endActivity(activity)
@@ -417,84 +406,70 @@ private final class DisplayLinkSession: @unchecked Sendable {
     }
 }
 
-private func writeErrorStatus(
-    _ code: Google_Rpc_Code,
-    _ message: String,
-    to outErrorStatus: UnsafeMutablePointer<UnsafeRawPointer?>?
-) {
-    guard let outErrorStatus else { return }
-    var status = Google_Rpc_Status()
-    status.code = Int32(code.rawValue)
-    status.message = message
-    guard let data = try? status.serializedData() else { return }
-    outErrorStatus.pointee = UnsafeRawPointer(
-        Unmanaged.passRetained(data as CFData).toOpaque()
-    )
+public final class DisplayLinkHandle: @unchecked Sendable {
+    private let onCancel: @Sendable () -> Void
+
+    init(onCancel: @escaping @Sendable () -> Void) {
+        self.onCancel = onCancel
+    }
+
+    public func cancelAndWait() {
+        onCancel()
+    }
 }
 
-@_cdecl("fs_display_link_start")
-public func fsDisplayLinkStart(
-    _ displayID: UInt32,
-    _ durationNs: Int64,
-    _ fireImmediately: Bool,
-    _ onTick: DisplayLinkTickCallback?,
-    _ onStopped: DisplayLinkStoppedCallback?,
-    _ callbackCtx: UnsafeMutableRawPointer?,
-    _ outErrorStatus: UnsafeMutablePointer<UnsafeRawPointer?>?
-) -> UnsafeMutableRawPointer? {
-    outErrorStatus?.pointee = nil
+public struct DisplayLinkStartResult {
+    public let handle: DisplayLinkHandle?
+    public let errorCode: fasterswiper.DisplayLinkStatusCode
+    public let errorMessage: String
+}
 
+public func startDisplayLink(
+    displayID: UInt32,
+    durationNs: Int64,
+    fireImmediately: Bool,
+    callbacks: fasterswiper.DisplayLinkCallbacks
+) -> DisplayLinkStartResult {
     guard #available(macOS 14.0, *) else {
-        writeErrorStatus(
-            .unimplemented,
-            "CADisplayLink requires macOS 14.0 or later",
-            to: outErrorStatus
+        return DisplayLinkStartResult(
+            handle: nil,
+            errorCode: .unimplemented,
+            errorMessage: "CADisplayLink requires macOS 14.0 or later"
         )
-        return nil
     }
     guard Thread.isMainThread else {
-        writeErrorStatus(
-            .failedPrecondition,
-            "CreateDisplayLinkTimer must be called on the main thread",
-            to: outErrorStatus
+        return DisplayLinkStartResult(
+            handle: nil,
+            errorCode: .failedPrecondition,
+            errorMessage: "CreateDisplayLinkTimer must be called on the main thread"
         )
-        return nil
     }
-    guard let onTick, let onStopped else {
-        writeErrorStatus(
-            .invalidArgument,
-            "fs_display_link_start called with null callback",
-            to: outErrorStatus
+    guard callbacks.IsValid() else {
+        return DisplayLinkStartResult(
+            handle: nil,
+            errorCode: .invalidArgument,
+            errorMessage: "startDisplayLink called with null callback"
         )
-        return nil
     }
 
-    nonisolated(unsafe) let ctx = callbackCtx
     guard let session = MainActor.assumeIsolated({
         DisplayLinkSession(
             displayID: displayID,
             durationNs: durationNs,
             fireImmediately: fireImmediately,
-            onTick: onTick,
-            onStopped: onStopped,
-            callbackCtx: ctx
+            callbacks: callbacks
         )
     }) else {
-        writeErrorStatus(
-            .unavailable,
-            "No active awake NSScreen available for CADisplayLink",
-            to: outErrorStatus
+        return DisplayLinkStartResult(
+            handle: nil,
+            errorCode: .unavailable,
+            errorMessage: "No active awake NSScreen available for CADisplayLink"
         )
-        return nil
     }
-    return Unmanaged.passRetained(session).toOpaque()
-}
 
-@_cdecl("fs_display_link_cancel_and_destroy")
-public func fsDisplayLinkCancelAndDestroy(
-    _ rawHandle: UnsafeMutableRawPointer?
-) {
-    guard #available(macOS 14.0, *), let rawHandle else { return }
-    let session = Unmanaged<DisplayLinkSession>.fromOpaque(rawHandle).takeRetainedValue()
-    session.cancelAndWait()
+    return DisplayLinkStartResult(
+        handle: DisplayLinkHandle { session.cancelAndWait() },
+        errorCode: .ok,
+        errorMessage: ""
+    )
 }

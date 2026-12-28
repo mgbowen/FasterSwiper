@@ -1,3 +1,5 @@
+#include "src/swift/log_test_helper-Swift.h"
+
 #include <cstdint>
 
 #include <absl/base/log_severity.h>
@@ -5,13 +7,6 @@
 #include <absl/log/scoped_mock_log.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
-
-extern "C" {
-void fs_swift_log_test_emit_severities();
-void fs_swift_log_test_vlog(int32_t level, int32_t* eval_count);
-bool fs_swift_log_test_vlog_is_on(int32_t level);
-void fs_swift_log_test_fatal();
-}  // extern "C"
 
 namespace fasterswiper {
 namespace {
@@ -29,37 +24,34 @@ TEST(SwiftLogTest, EmitsSeveritiesWithSwiftFileAttribution) {
                        EndsWith("LogTestHelper.swift"), "swift error message"));
 
   log.StartCapturingLogs();
-  fs_swift_log_test_emit_severities();
+  FasterSwiper_LogTestHelper::emitSeverities();
 }
 
 TEST(SwiftLogTest, VlogRespectsGlobalAndModuleLevelsAndIsLazy) {
   const int prev_global = absl::SetGlobalVLogLevel(0);
   const int prev_module = absl::SetVLogLevel("LogTestHelper", 0);
 
-  int32_t eval_count = 0;
-  EXPECT_FALSE(fs_swift_log_test_vlog_is_on(1));
+  EXPECT_FALSE(FasterSwiper_LogTestHelper::vlogIsOn(1));
   {
     absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
     log.StartCapturingLogs();
-    fs_swift_log_test_vlog(1, &eval_count);
+    EXPECT_EQ(FasterSwiper_LogTestHelper::vlog(1), 0);
   }
-  EXPECT_EQ(eval_count, 0);
 
   // Per-file --vmodule matching strips the ".swift" suffix.
   absl::SetVLogLevel("LogTestHelper", 2);
-  EXPECT_TRUE(fs_swift_log_test_vlog_is_on(1));
-  EXPECT_TRUE(fs_swift_log_test_vlog_is_on(2));
-  EXPECT_FALSE(fs_swift_log_test_vlog_is_on(3));
+  EXPECT_TRUE(FasterSwiper_LogTestHelper::vlogIsOn(1));
+  EXPECT_TRUE(FasterSwiper_LogTestHelper::vlogIsOn(2));
+  EXPECT_FALSE(FasterSwiper_LogTestHelper::vlogIsOn(3));
   {
     absl::ScopedMockLog log(absl::MockLogDefault::kDisallowUnexpected);
     EXPECT_CALL(log,
                 Log(absl::LogSeverity::kInfo, EndsWith("LogTestHelper.swift"),
                     "swift vlog level 2"));
     log.StartCapturingLogs();
-    fs_swift_log_test_vlog(2, &eval_count);
-    fs_swift_log_test_vlog(3, &eval_count);
+    EXPECT_EQ(FasterSwiper_LogTestHelper::vlog(2), 1);
+    EXPECT_EQ(FasterSwiper_LogTestHelper::vlog(3), 0);
   }
-  EXPECT_EQ(eval_count, 1);
 
   // Restore previous levels.
   absl::SetVLogLevel("LogTestHelper", prev_module);
@@ -67,7 +59,7 @@ TEST(SwiftLogTest, VlogRespectsGlobalAndModuleLevelsAndIsLazy) {
 }
 
 TEST(SwiftLogDeathTest, FatalLogsMessageAndAborts) {
-  EXPECT_DEATH(fs_swift_log_test_fatal(),
+  EXPECT_DEATH(FasterSwiper_LogTestHelper::emitFatal(),
                "LogTestHelper\\.swift.*swift fatal message");
 }
 

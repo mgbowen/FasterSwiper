@@ -24,6 +24,6 @@ Checks: >
 
 WarningsAsErrors: "*"
 
-# Exclude Protobuf generated headers
+# Exclude Protobuf and Swift-generated interop headers
 HeaderFilterRegex: '.*'
-ExcludeHeaderFilterRegex: '.*\.pb\.h$'
+ExcludeHeaderFilterRegex: '(.*\.pb\.h|.*-Swift\.h)$'

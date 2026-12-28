@@ -10,20 +10,18 @@ cc_library(
     name = "public",
     srcs = ["fasterswiper.cc"],
     hdrs = ["fasterswiper.h"],
-    aspect_hints = [":c_api_swift_interop"],
+    aspect_hints = [":cpp_api_swift_interop"],
     visibility = ["//visibility:public"],
     deps = [
         ":fasterswiper_cc_proto",
         "//src:CoreFoundation",
         "//src:cf-util",
-        "//src:compatibility",
-        "//src:easing",
         "//src:event-tap-manager",
         "//src:logging-config",
         "//src:macos-private",
         "//src:proto-util",
-        "//src:version",
         "//src/engine:physical-event-handler",
+        "@abseil-cpp//absl/base:core_headers",
         "@abseil-cpp//absl/debugging:failure_signal_handler",
         "@abseil-cpp//absl/debugging:symbolize",
         "@abseil-cpp//absl/flags:parse",
@@ -31,16 +29,33 @@ cc_library(
         "@abseil-cpp//absl/log:globals",
         "@abseil-cpp//absl/log:initialize",
         "@abseil-cpp//absl/status",
-        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
     ],
 )
 
 swift_interop_hint(
-    name = "c_api_swift_interop",
-    module_name = "FasterSwiper_CApi",
+    name = "cpp_api_swift_interop",
+    module_name = "FasterSwiper_Cpp",
+)
+
+swift_interop_hint(
+    name = "swift_interop_hint",
+    module_name = "FasterSwiper_SwiftInterop",
+)
+
+cc_library(
+    name = "swift-interop",
+    hdrs = ["swift-interop.h"],
+    aspect_hints = [":swift_interop_hint"],
+    visibility = ["//src/public/swift:__subpackages__"],
+    deps = [
+        ":public",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+    ],
 )
 
 proto_library(
@@ -93,9 +108,9 @@ cc_test(
     deps = [
         ":fasterswiper_cc_proto",
         ":public",
-        "//src:compatibility",
         "//src:proto-util",
-        "@abseil-cpp//absl/cleanup",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/time",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

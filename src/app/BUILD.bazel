@@ -23,6 +23,8 @@ swift_library(
         "PermissionsMonitor.swift",
         "SettingsStore.swift",
     ],
+    c_copts = ["-fno-exceptions"],
+    features = ["swift.enable_cpp23_interop"],
     module_name = "FasterSwiper_Core",
     deps = [
         ":FasterSwiper_Views",
@@ -38,6 +40,8 @@ swift_library(
         "UpdaterManager.swift",
         "ViewModels/SettingsViewModel.swift",
     ],
+    c_copts = ["-fno-exceptions"],
+    features = ["swift.enable_cpp23_interop"],
     module_name = "FasterSwiper_App",
     deps = [
         ":FasterSwiper_Core",
@@ -56,6 +60,8 @@ swift_library(
         "LoggingManagerTests.swift",
         "PermissionsMonitorTests.swift",
     ],
+    c_copts = ["-fno-exceptions"],
+    features = ["swift.enable_cpp23_interop"],
     deps = [
         ":FasterSwiper_Core",
         "//src/public/swift",

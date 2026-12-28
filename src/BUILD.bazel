@@ -1,4 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_swift//swift:swift_interop_hint.bzl", "swift_interop_hint")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -189,10 +190,21 @@ cc_test(
     ],
 )
 
+swift_interop_hint(
+    name = "logging_config_swift_interop",
+    module_name = "FasterSwiper_LoggingConfig",
+)
+
+swift_interop_hint(
+    name = "version_swift_interop",
+    module_name = "FasterSwiper_Version",
+)
+
 cc_library(
     name = "logging-config",
     srcs = ["logging-config.cc"],
     hdrs = ["logging-config.h"],
+    aspect_hints = [":logging_config_swift_interop"],
     deps = [
         ":cf-util",
         ":compatibility",
@@ -473,5 +485,6 @@ EOF
 cc_library(
     name = "version",
     hdrs = ["version.h"],
+    aspect_hints = [":version_swift_interop"],
     visibility = ["//visibility:public"],
 )

@@ -1,4 +1,6 @@
-import FasterSwiper_CApi
+import CxxStdlib
+import FasterSwiper_LoggingConfig
+import FasterSwiper_SwiftInterop
 import Foundation
 
 public struct DiagnosticLogStats: Equatable, Sendable {
@@ -48,24 +50,19 @@ public final class LoggingService: LoggingServiceProtocol {
     public init() {}
 
     public var defaultVModule: String {
-        guard let ptr = FS_GetDefaultVModule() else {
-            return ""
-        }
-        return String(cString: ptr)
+        String(fasterswiper.kDefaultVModule)
     }
 
     public var currentVModule: String {
-        readFSStringBuffer { buffer, length in
-            FS_GetVModule(buffer, length)
-        } ?? ""
+        String(fasterswiper.GetVModule())
     }
 
     public func setDiagnosticLogging(enabled: Bool, vmodule: String) throws {
-        let ok = vmodule.withCString { cVModule in
-            FS_SetDiagnosticLogging(enabled, cVModule)
+        let status = withCppStringView(vmodule) { sv in
+            fasterswiper.SetDiagnosticLogging(enabled, sv)
         }
-        if !ok {
-            let message = fsLastErrorMessage()
+        guard status.ok() else {
+            let message = String(status.message())
             throw LoggingError.invalidVModule(
                 message.isEmpty
                     ? "Failed to update diagnostic logging." : message
@@ -74,11 +71,11 @@ public final class LoggingService: LoggingServiceProtocol {
     }
 
     public func setVModule(_ vmodule: String) throws {
-        let ok = vmodule.withCString { cVModule in
-            FS_SetVModule(cVModule)
+        let status = withCppStringView(vmodule) { sv in
+            fasterswiper.SetVModule(sv)
         }
-        if !ok {
-            let message = fsLastErrorMessage()
+        guard status.ok() else {
+            let message = String(status.message())
             throw LoggingError.invalidVModule(
                 message.isEmpty ? "Failed to update vmodule." : message
             )
@@ -86,23 +83,20 @@ public final class LoggingService: LoggingServiceProtocol {
     }
 
     public func diagnosticLogStats() -> DiagnosticLogStats {
-        var raw = FS_DiagnosticLogStats()
-        FS_GetDiagnosticLogStats(&raw)
+        let raw = fasterswiper.GetDiagnosticLogStats()
 
-        let earliest: Date? =
-            raw.has_timestamps
-            ? Date(
-                timeIntervalSince1970: Double(raw.earliest_unix_nanos)
+        let earliest: Date? = raw.earliest_timestamp.value.map {
+            Date(
+                timeIntervalSince1970: Double(absl.ToUnixNanos($0))
                     / 1_000_000_000.0
             )
-            : nil
-        let latest: Date? =
-            raw.has_timestamps
-            ? Date(
-                timeIntervalSince1970: Double(raw.latest_unix_nanos)
+        }
+        let latest: Date? = raw.latest_timestamp.value.map {
+            Date(
+                timeIntervalSince1970: Double(absl.ToUnixNanos($0))
                     / 1_000_000_000.0
             )
-            : nil
+        }
 
         return DiagnosticLogStats(
             enabled: raw.enabled,
@@ -114,17 +108,16 @@ public final class LoggingService: LoggingServiceProtocol {
     }
 
     public func saveDiagnosticLogs(to path: String) throws -> Int {
-        var bytesWritten: Int = 0
-        let ok = path.withCString { cPath in
-            FS_SaveDiagnosticLogs(cPath, &bytesWritten)
+        let result = withCppStringView(path) { sv in
+            fasterswiper.SaveDiagnosticLogs(sv)
         }
-        if !ok {
-            let message = fsLastErrorMessage()
+        guard result.ok() else {
+            let message = String(fasterswiper.GetStatus(result).message())
             throw LoggingError.saveFailed(
                 message.isEmpty
                     ? "Failed to save diagnostic logs." : message
             )
         }
-        return bytesWritten
+        return Int(result.value().pointee)
     }
 }

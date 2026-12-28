@@ -1,10 +1,10 @@
-import Cocoa
-import CoreGraphics
-import FasterSwiper_CApi
+import CxxStdlib
+import FasterSwiper_Cpp
 import FasterSwiper_Proto
+import FasterSwiper_SwiftInterop
+import FasterSwiper_Version
 import Foundation
 import Observation
-import SwiftProtobuf
 
 public enum DaemonError: LocalizedError, Equatable, Sendable {
     case genericError(String)
@@ -42,21 +42,18 @@ public class Daemon: DaemonProtocol {
     public var version: VersionInfo
 
     public var isRunning: Bool {
-        return state != nil
+        return nativeDaemon != nil
     }
 
-    private var state: OpaquePointer?
+    private var nativeDaemon: fasterswiper.Daemon?
 
     public init() {
-       FS_Init(CommandLine.argc, CommandLine.unsafeArgv)
-
-        var info = FS_VersionInfo()
-        FS_GetVersionInfo(&info)
+        fasterswiper.Init(CommandLine.argc, CommandLine.unsafeArgv)
 
         version = VersionInfo(
-            version: info.version.map { String(cString: $0) },
-            gitHash: String(cString: info.git_hash),
-            isDirty: info.is_dirty
+            version: fasterswiper.kVersion.value.map { String($0) },
+            gitHash: String(fasterswiper.kGitCommitHash),
+            isDirty: fasterswiper.kGitIsDirty
         )
     }
 
@@ -67,39 +64,32 @@ public class Daemon: DaemonProtocol {
             SapoPermissions.currentStatus(prompt: true)
         )
 
-        let opaqueOptions = try OpaqueDaemonOptions(
-            serializedData: options.serializedData()
-        )
-        let (createdState, createError): (OpaquePointer?, String) =
-            try withExtendedLifetime(opaqueOptions) {
-                if let state = FS_Create(try opaqueOptions.get()) {
-                    _ = try opaqueOptions.release()
-                    return (state, "")
-                }
-                return (nil, fsLastErrorMessage())
-            }
+        let serialized = try options.serializedData()
+        let created = withCppStringView(serialized) { sv in
+            fasterswiper.Daemon.Create(sv)
+        }
 
-        guard let pendingState = createdState else {
+        guard created.ok() else {
+            let createError = String(fasterswiper.GetStatus(created).message())
             try ensureSapoPermissions(
                 SapoPermissions.currentStatus(prompt: false)
             )
             throw DaemonError.genericError(createError)
         }
 
-        guard FS_Start(pendingState) else {
-            let startError = fsLastErrorMessage()
-            FS_Destroy(pendingState)
-            throw DaemonError.genericError(startError)
+        var pending = created.value().pointee
+        let startStatus = pending.Start()
+        guard startStatus.ok() else {
+            throw DaemonError.genericError(String(startStatus.message()))
         }
 
-        state = pendingState
+        nativeDaemon = pending
     }
 
     public func stop() {
-        guard let state else { return }
-        FS_Stop(state)
-        FS_Destroy(state)
-        self.state = nil
+        guard var daemon = nativeDaemon else { return }
+        _ = daemon.Stop()
+        nativeDaemon = nil
     }
 
     deinit {
